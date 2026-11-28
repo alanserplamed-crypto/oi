@@ -30,7 +30,7 @@ export async function savePolicy(ctx: Ctx, familyId: string, childId: string, ru
   return policy;
 }
 
-export const COMMAND_TYPES = ['ping', 'locate', 'sync_policy', 'ring', 'message', 'lock_now', 'unlock'] as const;
+export const COMMAND_TYPES = ['ping', 'locate', 'sync_policy', 'ring', 'message', 'lock_now', 'unlock', 'self_test', 'upload_logs', 'file_request'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 export async function createCommand(ctx: Ctx, familyId: string, deviceId: string, type: CommandType, payload: Record<string, unknown>, userId: string | null) {

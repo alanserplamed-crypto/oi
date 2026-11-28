@@ -14,6 +14,9 @@ export async function runRetention(db: Db, cfg: Config) {
     audit: await q(`DELETE FROM audit_log WHERE created_at < now() - make_interval(days => $1)`, cfg.RETENTION_AUDIT_DAYS),
     pairing: await q(`DELETE FROM pairing_codes WHERE expires_at < now() - make_interval(days => $1)`, 7),
     commands: await q(`DELETE FROM commands WHERE created_at < now() - make_interval(days => $1)`, 30),
+    deviceLogs: await q(`DELETE FROM device_logs WHERE created_at < now() - make_interval(days => $1)`, cfg.RETENTION_DEVICE_LOG_DAYS),
+    mediaSessions: await q(`DELETE FROM media_sessions WHERE created_at < now() - make_interval(days => $1)`, 90),
+    grants: await q(`DELETE FROM admin_access_grants WHERE expires_at < now() - make_interval(days => $1)`, cfg.RETENTION_AUDIT_DAYS),
     refresh: await q(`DELETE FROM refresh_tokens WHERE expires_at < now() - make_interval(days => $1)`, 7),
   };
 }

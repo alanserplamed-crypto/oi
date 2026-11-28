@@ -10,7 +10,7 @@ import { conflict, unauthorized } from '../lib/errors.js';
 import { requireUser, type TokenService } from '../lib/auth.js';
 import type { Queryable } from '../db.js';
 
-const ARGON = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
+export const ARGON = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
 // Pre-computed hash used to equalise timing when the email does not exist.
 let DUMMY_HASH: string | null = null;
 
@@ -57,7 +57,7 @@ export async function authRoutes(app: FastifyInstance, { db, tokens }: { db: Db;
 
   app.post('/v1/auth/login', strict, async (req) => {
     const b = loginBody.parse(req.body);
-    const r = await db.query('SELECT id, password_hash FROM users WHERE lower(email) = lower($1) AND deleted_at IS NULL', [b.email]);
+    const r = await db.query('SELECT id, password_hash FROM users WHERE lower(email) = lower($1) AND deleted_at IS NULL AND disabled_at IS NULL', [b.email]);
     const row = r.rows[0];
     if (!row) {
       DUMMY_HASH ??= await argon2.hash('dummy-password-for-timing', ARGON);
@@ -106,7 +106,7 @@ export async function authRoutes(app: FastifyInstance, { db, tokens }: { db: Db;
     const f = await db.query(
       `SELECT f.id, f.name, fm.role FROM families f JOIN family_members fm ON fm.family_id = f.id WHERE fm.user_id = $1 ORDER BY f.created_at`,
       [req.user!.userId]);
-    return { user: u.rows[0], families: f.rows };
+    return { user: { ...u.rows[0], role: req.user!.role }, families: f.rows, adminPermissions: req.user!.adminPermissions, grants: req.user!.grants };
   });
 
   app.get('/v1/me/sessions', { preHandler: requireUser(db, tokens) }, async (req) => {

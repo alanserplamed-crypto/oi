@@ -1,7 +1,7 @@
 import pg from 'pg';
 import WebSocket from 'ws';
 import { migrate } from '../src/migrate.js';
-import { buildApp } from '../src/app.js';
+import { bootstrapAdmin, buildApp } from '../src/app.js';
 import { createPool } from '../src/db.js';
 import { loadConfig } from '../src/config.js';
 
@@ -13,8 +13,9 @@ export async function startServer() {
   await c.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await c.end();
   await migrate(TEST_DB, () => {});
-  const cfg = loadConfig({ DATABASE_URL: TEST_DB, JWT_SECRET: 'test-secret-test-secret-test-secret-0123', LOG_LEVEL: 'silent' } as NodeJS.ProcessEnv);
+  const cfg = loadConfig({ DATABASE_URL: TEST_DB, JWT_SECRET: "test-secret-test-secret-test-secret-0123", LOG_LEVEL: "silent", FILES_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"), FILES_DIR: "/tmp/pp-test-files", BOOTSTRAP_ADMIN_EMAIL: "root@lab.test", BOOTSTRAP_ADMIN_PASSWORD: "root-password-123", TURN_URLS: "turn:turn.lab.test:3478", TURN_SECRET: "turnsecret" } as NodeJS.ProcessEnv);
   const db = createPool(TEST_DB);
+  await bootstrapAdmin(db, cfg, () => {});
   const { app, hub } = await buildApp({ cfg, db, logger: false });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const addr = app.server.address();

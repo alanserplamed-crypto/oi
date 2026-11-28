@@ -23,8 +23,9 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
   function scope(req: FastifyRequest) {
     const p = req.params as P;
     const fid = uuid.parse(p.fid);
-    assertFamily(req.user, fid);
-    return { fid, cid: p.cid ? uuid.parse(p.cid) : undefined, did: p.did ? uuid.parse(p.did) : undefined, id: p.id ? uuid.parse(p.id) : undefined, uid: req.user!.userId };
+    // Reads need 'read'; any mutation needs 'control' (admins: grant scopes; guardians: membership).
+    const { viaGrant } = assertFamily(req.user, fid, req.method === 'GET' ? 'read' : 'control');
+    return { fid, viaGrant, cid: p.cid ? uuid.parse(p.cid) : undefined, did: p.did ? uuid.parse(p.did) : undefined, id: p.id ? uuid.parse(p.id) : undefined, uid: req.user!.userId };
   }
   async function child(fid: string, cid: string) {
     const r = await db.query('SELECT id, name, birth_year AS "birthYear" FROM child_profiles WHERE id = $1 AND family_id = $2 AND deleted_at IS NULL', [cid, fid]);
@@ -45,28 +46,28 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
   });
 
   app.post('/v1/families/:fid/children', async (req, rep) => {
-    const { fid, uid } = scope(req);
+    const { fid, uid, viaGrant } = scope(req);
     const b = z.object({ name: z.string().min(1).max(60), birthYear: z.number().int().min(1990).max(2100).optional() }).parse(req.body);
     const r = await db.query('INSERT INTO child_profiles (family_id, name, birth_year) VALUES ($1,$2,$3) RETURNING id, name, birth_year AS "birthYear"', [fid, b.name, b.birthYear ?? null]);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'child.create', target: r.rows[0].id, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'child.create', target: r.rows[0].id, ip: req.ip });
     rep.code(201);
     return r.rows[0];
   });
 
   app.delete('/v1/families/:fid/children/:cid', async (req, rep) => {
-    const { fid, cid, uid } = scope(req);
+    const { fid, cid, uid, viaGrant } = scope(req);
     await child(fid, cid!);
     // Hard delete: cascades devices, usage, locations, policies (LGPD erasure).
     const devs = await db.query('SELECT id FROM devices WHERE child_id = $1', [cid]);
     await db.query('DELETE FROM child_profiles WHERE id = $1 AND family_id = $2', [cid, fid]);
     for (const d of devs.rows) hub.kickDevice(d.id);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'child.delete', target: cid, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'child.delete', target: cid, ip: req.ip });
     rep.code(204);
   });
 
   // ---- pairing ----
   app.post('/v1/families/:fid/children/:cid/pairing-codes', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, rep) => {
-    const { fid, cid, uid } = scope(req);
+    const { fid, cid, uid, viaGrant } = scope(req);
     await child(fid, cid!);
     // Invalidate previous unused codes for this child.
     await db.query('UPDATE pairing_codes SET expires_at = now() WHERE child_id = $1 AND used_at IS NULL AND expires_at > now()', [cid]);
@@ -75,7 +76,7 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
       `INSERT INTO pairing_codes (family_id, child_id, created_by, code_hash, expires_at)
        VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5)) RETURNING id, expires_at AS "expiresAt"`,
       [fid, cid, uid, sha256(code), PAIRING_CODE_TTL_SECONDS]);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'pairing.code_created', target: cid, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'pairing.code_created', target: cid, ip: req.ip });
     rep.code(201);
     // QR payload is a URI the child app understands; it contains only the one-time code.
     return { code, expiresAt: r.rows[0].expiresAt, qr: `parentalplatform://pair?code=${code}` };
@@ -94,12 +95,12 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
   });
 
   app.delete('/v1/families/:fid/devices/:did', async (req, rep) => {
-    const { fid, did, uid } = scope(req);
+    const { fid, did, uid, viaGrant } = scope(req);
     await device(fid, did!);
     await db.query('UPDATE devices SET revoked_at = now(), push_token = NULL WHERE id = $1', [did]);
     hub.sendToDevice(did!, { type: 'revoked' });
     hub.kickDevice(did!);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'device.revoke', target: did, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'device.revoke', target: did, ip: req.ip });
     hub.sendToFamily(fid, { type: 'event', event: { kind: 'device_revoked', deviceId: did } });
     rep.code(204);
   });
@@ -112,7 +113,7 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
   });
 
   app.put('/v1/families/:fid/children/:cid/policy', async (req) => {
-    const { fid, cid, uid } = scope(req);
+    const { fid, cid, uid, viaGrant } = scope(req);
     await child(fid, cid!);
     const b = z.object({ rules: rulesSchema, baseVersion: z.number().int().min(0).optional() }).parse(req.body);
     if (b.baseVersion !== undefined) {
@@ -120,18 +121,18 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
       if (cur.version !== b.baseVersion) throw badRequest('stale_policy', `current version is ${cur.version}`);
     }
     const p = await savePolicy(ctx, fid, cid!, b.rules, uid);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'policy.update', target: cid, ip: req.ip, meta: { version: p.version } });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'policy.update', target: cid, ip: req.ip, meta: { version: p.version } });
     return p;
   });
 
   // ---- commands ----
   app.post('/v1/families/:fid/devices/:did/commands', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, rep) => {
-    const { fid, did, uid } = scope(req);
+    const { fid, did, uid, viaGrant } = scope(req);
     await device(fid, did!);
     const b = z.object({ type: z.enum(COMMAND_TYPES), payload: z.record(z.string(), z.unknown()).default({}) }).parse(req.body);
     if (JSON.stringify(b.payload).length > 4096) throw badRequest('payload_too_large');
     const cmd = await createCommand(ctx, fid, did!, b.type, b.payload, uid);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: `command.${b.type}`, target: did, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: `command.${b.type}`, target: did, ip: req.ip });
     rep.code(201);
     return { ...cmd, deviceOnline: hub.isDeviceOnline(did!) };
   });
@@ -173,11 +174,11 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
     return { geofences: r.rows };
   });
   app.post('/v1/families/:fid/children/:cid/geofences', async (req, rep) => {
-    const { fid, cid, uid } = scope(req);
+    const { fid, cid, uid, viaGrant } = scope(req);
     await child(fid, cid!);
     const b = z.object({ name: z.string().min(1).max(60), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(50).max(50000) }).parse(req.body);
     const r = await db.query('INSERT INTO geofences (family_id, child_id, name, lat, lng, radius_m) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, name, lat, lng, radius_m AS "radiusM"', [fid, cid, b.name, b.lat, b.lng, b.radiusM]);
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'geofence.create', target: r.rows[0].id, ip: req.ip });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'geofence.create', target: r.rows[0].id, ip: req.ip });
     rep.code(201);
     return r.rows[0];
   });
@@ -204,7 +205,7 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
 
   /** Approve/deny a "more time" request: approval appends a grant to the child's policy. */
   app.post('/v1/families/:fid/alerts/:id/decision', async (req) => {
-    const { fid, id, uid } = scope(req);
+    const { fid, id, uid, viaGrant } = scope(req);
     const b = z.object({ approve: z.boolean(), minutes: z.number().int().min(1).max(720).optional() }).parse(req.body);
     const r = await db.query(`SELECT id, child_id, device_id, payload FROM alerts WHERE id = $1 AND family_id = $2 AND type = 'time_request'`, [id, fid]);
     const a = r.rows[0];
@@ -221,14 +222,15 @@ export async function guardianRoutes(app: FastifyInstance, { db, tokens, hub }: 
     const decision = { approved: b.approve, minutes: b.approve ? (b.minutes ?? a.payload.minutes) : 0, by: uid, at: new Date().toISOString() };
     await db.query(`UPDATE alerts SET payload = payload || jsonb_build_object('decision', $2::jsonb), read_at = coalesce(read_at, now()) WHERE id = $1`, [id, JSON.stringify(decision)]);
     if (a.device_id) hub.sendToDevice(a.device_id, { type: 'time_request_decision', requestId: id, ...decision });
-    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, action: 'time_request.decision', target: id, ip: req.ip, meta: decision });
+    await audit(db, { familyId: fid, actorType: 'user', actorId: uid, viaGrant, action: 'time_request.decision', target: id, ip: req.ip, meta: decision });
     return { decision, policyVersion };
   });
 
   // ---- transparency: audit log ----
   app.get('/v1/families/:fid/audit', async (req) => {
     const { fid } = scope(req);
-    const r = await db.query('SELECT actor_type AS "actorType", actor_id AS "actorId", action, target, created_at AS "createdAt" FROM audit_log WHERE family_id = $1 ORDER BY id DESC LIMIT 200', [fid]);
+    const r = await db.query(`SELECT a.actor_type AS "actorType", a.actor_id AS "actorId", u.email AS "actorEmail", a.action, a.target, a.via_grant AS "viaGrant", a.created_at AS "createdAt"
+       FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id WHERE a.family_id = $1 ORDER BY a.id DESC LIMIT 300`, [fid]);
     return { entries: r.rows };
   });
 }

@@ -7,12 +7,17 @@ import type { WebSocket } from 'ws';
 export class Hub {
   private devices = new Map<string, Set<WebSocket>>();
   private families = new Map<string, Set<WebSocket>>();
+  private users = new Map<string, Set<WebSocket>>();
 
   addDevice(deviceId: string, ws: WebSocket) { add(this.devices, deviceId, ws); }
   removeDevice(deviceId: string, ws: WebSocket): boolean { return remove(this.devices, deviceId, ws); }
   addGuardian(familyId: string, ws: WebSocket) { add(this.families, familyId, ws); }
   removeGuardian(familyId: string, ws: WebSocket) { remove(this.families, familyId, ws); }
 
+  onlineDeviceCount(): number { return this.devices.size; }
+  addUser(userId: string, ws: WebSocket) { add(this.users, userId, ws); }
+  removeUser(userId: string, ws: WebSocket) { remove(this.users, userId, ws); }
+  sendToUser(userId: string, msg: unknown): boolean { return send(this.users.get(userId), msg); }
   isDeviceOnline(deviceId: string): boolean { return (this.devices.get(deviceId)?.size ?? 0) > 0; }
 
   /** Returns true if at least one socket received the message. */
@@ -23,6 +28,9 @@ export class Hub {
   kickDevice(deviceId: string) {
     for (const ws of this.devices.get(deviceId) ?? []) ws.close(4001, 'revoked');
     this.devices.delete(deviceId);
+  }
+  kickUser(userId: string) {
+    for (const ws of this.users.get(userId) ?? []) ws.close(4003, 'access_changed');
   }
   closeAll() {
     for (const set of [...this.devices.values(), ...this.families.values()]) for (const ws of set) ws.close(1001, 'shutdown');

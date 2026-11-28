@@ -68,7 +68,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: xcodegen generate
-      - run: xcodebuild -project ChildIOS.xcodeproj -scheme ChildIOS -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -30
+      - run: |
+          set -o pipefail
+          xcodebuild -project ChildIOS.xcodeproj -scheme ChildIOS -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -40
 
   child-windows:
     runs-on: windows-latest

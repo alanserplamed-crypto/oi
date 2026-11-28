@@ -3,31 +3,57 @@ import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import type { Db } from './db.js';
 import type { Hub } from './hub.js';
-import { bearer, resolveDevice, resolveUser, type DevicePrincipal, type TokenService, type UserPrincipal } from './lib/auth.js';
+import { bearer, principalFor, requireUser, resolveDevice, resolveUser, type DevicePrincipal, type TokenService, type UserPrincipal } from './lib/auth.js';
+import { randomToken, sha256 } from './lib/crypto.js';
 import { unauthorized } from './lib/errors.js';
+import type { MediaService } from './media.js';
 import { flushPendingCommands, getPolicy, type Ctx } from './services.js';
 
+const sid = z.string().uuid();
 const deviceMsg = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   z.object({ type: z.literal('ack'), commandId: z.string().uuid() }),
+  z.object({ type: z.literal('media_accept'), sessionId: sid, battery: z.number().int().min(0).max(100).nullable().optional() }),
+  z.object({ type: z.literal('media_decline'), sessionId: sid, reason: z.string().max(200).optional() }),
+  z.object({ type: z.literal('media_end'), sessionId: sid, reason: z.string().max(200).optional(), battery: z.number().int().min(0).max(100).nullable().optional(), error: z.string().max(500).optional() }),
+  z.object({ type: z.literal('signal'), sessionId: sid, data: z.unknown() }),
+]);
+const viewerMsg = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('ping') }),
+  z.object({ type: z.literal('signal'), sessionId: sid, data: z.unknown() }),
 ]);
 
 const HEARTBEAT_MS = 30_000;
 
 /**
- * Realtime channel. Auth: `Authorization: Bearer <token>` on the upgrade request.
- * Device tokens are opaque; guardian tokens are JWTs.
+ * Realtime channel. Auth on upgrade:
+ *  - apps/devices: `Authorization: Bearer <token>` header;
+ *  - browsers: `?ticket=` from POST /v1/ws-ticket (single use, 60 s) because browsers can't set WS headers.
  */
-export async function wsRoutes(app: FastifyInstance, { db, hub, tokens }: { db: Db; hub: Hub; tokens: TokenService }) {
+export async function wsRoutes(app: FastifyInstance, { db, hub, tokens, media }: { db: Db; hub: Hub; tokens: TokenService; media: MediaService }) {
   const ctx: Ctx = { db, hub };
+
+  app.post('/v1/ws-ticket', { preHandler: requireUser(db, tokens) }, async (req) => {
+    const ticket = randomToken(24);
+    await db.query(`INSERT INTO ws_tickets (ticket_hash, user_id, chain_id, expires_at) VALUES ($1,$2,$3, now() + interval '60 seconds')`, [sha256(ticket), req.user!.userId, req.user!.sessionChain]);
+    await db.query('DELETE FROM ws_tickets WHERE expires_at < now()');
+    return { ticket };
+  });
+
+  async function fromTicket(ticket: string): Promise<UserPrincipal | null> {
+    const r = await db.query('DELETE FROM ws_tickets WHERE ticket_hash = $1 AND expires_at > now() RETURNING user_id, chain_id', [sha256(ticket)]);
+    return r.rows[0] ? principalFor(db, r.rows[0].user_id, r.rows[0].chain_id) : null;
+  }
 
   app.get('/v1/ws', {
     websocket: true,
     config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     preValidation: async (req) => {
       const t = bearer(req);
-      if (!t) throw unauthorized();
-      const principal = t.includes('.') ? await resolveUser(db, tokens, t) : await resolveDevice(db, t);
+      const ticket = (req.query as { ticket?: string }).ticket;
+      let principal: UserPrincipal | DevicePrincipal | null = null;
+      if (t) principal = t.includes('.') ? await resolveUser(db, tokens, t) : await resolveDevice(db, t);
+      else if (ticket) principal = await fromTicket(ticket);
       if (!principal) throw unauthorized('invalid_token');
       (req as unknown as { principal: UserPrincipal | DevicePrincipal }).principal = principal;
     },
@@ -41,7 +67,6 @@ export async function wsRoutes(app: FastifyInstance, { db, hub, tokens }: { db: 
       socket.ping();
     }, HEARTBEAT_MS);
     socket.on('close', () => clearInterval(hb));
-
     if (p.kind === 'device') onDevice(socket, p);
     else onGuardian(socket, p);
   });
@@ -58,28 +83,44 @@ export async function wsRoutes(app: FastifyInstance, { db, hub, tokens }: { db: 
     socket.on('message', (raw) => {
       let msg;
       try { msg = deviceMsg.parse(JSON.parse(raw.toString())); } catch { return socket.send(JSON.stringify({ type: 'error', error: 'bad_message' })); }
-      if (msg.type === 'ping') {
-        socket.send(JSON.stringify({ type: 'pong', t: Date.now() }));
-        void db.query('UPDATE devices SET last_seen_at = now() WHERE id = $1', [d.deviceId]);
-      } else if (msg.type === 'ack') {
-        void db.query(`UPDATE commands SET status = 'delivered', delivered_at = coalesce(delivered_at, now()) WHERE id = $1 AND device_id = $2 AND status = 'pending'`, [msg.commandId, d.deviceId]);
-      }
+      const run = async () => {
+        switch (msg.type) {
+          case 'ping':
+            socket.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+            await db.query('UPDATE devices SET last_seen_at = now() WHERE id = $1', [d.deviceId]);
+            break;
+          case 'ack':
+            await db.query(`UPDATE commands SET status = 'delivered', delivered_at = coalesce(delivered_at, now()) WHERE id = $1 AND device_id = $2 AND status = 'pending'`, [msg.commandId, d.deviceId]);
+            break;
+          case 'media_accept': await media.onDeviceAccept(d, msg.sessionId, msg.battery ?? null); break;
+          case 'media_decline': await media.onDeviceDecline(d, msg.sessionId, msg.reason ?? 'declined_on_device'); break;
+          case 'media_end': await media.end(msg.sessionId, 'device', msg.reason ?? 'ended_on_device', msg.error ? 'failed' : 'ended', d.deviceId, msg.battery ?? null, msg.error); break;
+          case 'signal': await media.signalFromDevice(d, msg.sessionId, msg.data); break;
+        }
+      };
+      run().catch((e) => app.log.error(e, 'device ws message failed'));
     });
     socket.on('close', () => {
       const last = hub.removeDevice(d.deviceId, socket);
       if (!last) return;
       void db.query('UPDATE devices SET last_seen_at = now() WHERE id = $1', [d.deviceId]).catch(() => {});
+      void media.onDeviceGone(d.deviceId).catch(() => {});
       hub.sendToFamily(d.familyId, { type: 'event', event: { kind: 'device_offline', deviceId: d.deviceId } });
     });
   }
 
   function onGuardian(socket: WebSocket, u: UserPrincipal) {
     for (const f of u.familyIds) hub.addGuardian(f, socket);
-    socket.send(JSON.stringify({ type: 'hello', role: 'guardian', families: u.familyIds }));
+    hub.addUser(u.userId, socket);
+    socket.send(JSON.stringify({ type: 'hello', role: u.role === 'user' ? 'guardian' : u.role, families: u.familyIds }));
     socket.on('message', (raw) => {
-      // Guardians use REST for mutations; only keepalive here.
-      if (raw.toString() === '{"type":"ping"}') socket.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+      let msg;
+      try { msg = viewerMsg.parse(JSON.parse(raw.toString())); } catch { return socket.send(JSON.stringify({ type: 'error', error: 'bad_message' })); }
+      if (msg.type === 'ping') return socket.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+      void media.signalFromViewer(u, msg.sessionId, msg.data).then((ok) => {
+        if (!ok) socket.send(JSON.stringify({ type: 'error', error: 'signal_rejected', sessionId: msg.sessionId }));
+      }).catch((e) => app.log.error(e, 'viewer signal failed'));
     });
-    socket.on('close', () => { for (const f of u.familyIds) hub.removeGuardian(f, socket); });
+    socket.on('close', () => { for (const f of u.familyIds) hub.removeGuardian(f, socket); hub.removeUser(u.userId, socket); });
   }
 }
