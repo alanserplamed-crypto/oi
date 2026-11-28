@@ -1,0 +1,31 @@
+name: ChildIOS
+options:
+  bundleIdPrefix: com.parentalplatform
+  deploymentTarget: { iOS: "16.0" }
+targets:
+  ChildIOS:
+    type: application
+    platform: iOS
+    sources: [ChildIOS]
+    entitlements:
+      path: ChildIOS/ChildIOS.entitlements
+      properties:
+        # Requires Apple's approval for distribution ("Family Controls (Distribution)" capability request).
+        com.apple.developer.family-controls: true
+    info:
+      path: ChildIOS/Info.plist
+      properties:
+        CFBundleDisplayName: parental-platform
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [parentalplatform]
+        NSLocationWhenInUseUsageDescription: Sua localização é compartilhada com seus responsáveis somente quando eles ativam essa opção.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Permite que seus responsáveis vejam sua localização aproximada e recebam alertas de chegada/saída, mesmo com o app fechado.
+        UIBackgroundModes: [location, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.parentalplatform.child.refresh]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.parentalplatform.child.ios
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO

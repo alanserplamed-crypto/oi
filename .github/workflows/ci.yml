@@ -1,0 +1,91 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: pp, POSTGRES_PASSWORD: pp_ci_only, POSTGRES_DB: parental_platform_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    defaults: { run: { working-directory: backend } }
+    env:
+      TEST_DATABASE_URL: postgres://pp:pp_ci_only@localhost:5432/parental_platform_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  child-android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/child_android } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: child-android-debug-apk, path: apps/child_android/app/build/outputs/apk/debug/app-debug.apk }
+
+  parent-app:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/parent_app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with: { name: parent-app-apk, path: apps/parent_app/build/app/outputs/flutter-apk/app-release.apk }
+
+  parent-app-ios:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: apps/parent_app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build ios --release --no-codesign
+
+  child-ios:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: apps/child_ios } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -project ChildIOS.xcodeproj -scheme ChildIOS -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -30
+
+  child-windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: apps/child_windows } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test PP.Core.Tests
+      - run: dotnet publish PP.Service -c Release -o out -p:PublishSingleFile=true
+      - run: dotnet publish PP.Agent -c Release -o out -p:PublishSingleFile=true
+      - run: Copy-Item installer\*.ps1 out\
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: child-windows
+          path: |
+            apps/child_windows/out/PPService.exe
+            apps/child_windows/out/PPAgent.exe
+            apps/child_windows/out/*.ps1

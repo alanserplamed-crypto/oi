@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="PP.Agent/PP.Agent.csproj" />
+  <Project Path="PP.Core.Tests/PP.Core.Tests.csproj" />
+  <Project Path="PP.Core/PP.Core.csproj" />
+  <Project Path="PP.Service/PP.Service.csproj" />
+</Solution>
