@@ -17,7 +17,7 @@ Legenda: **✅ testado** (teste automatizado ou execução real descrita) · **�
 | TURN com credencial HMAC temporária (coturn) | ✅ geração testada · ❌ coturn não executado aqui |
 | Arquivos: upload em streaming, AES-256-GCM em repouso (verificado no disco), busca/categoria, revogação, log de acesso, HTML nunca inline | ✅ | lab.test |
 | Logs técnicos dos dispositivos (família e admin) | ✅ | lab.test |
-| Imagem Docker | ❌ não validada aqui | o `npm ci` dentro do docker falha pelo proxy deste ambiente; o CI do GitHub deve validar |
+| Imagem Docker | ✅ build validado no CI (run #4) | localmente o `npm ci` no docker falha pelo proxy do ambiente |
 
 **Total do backend: 28 testes de integração passando.**
 
@@ -59,6 +59,9 @@ Bugs reais encontrados e corrigidos pelos testes no navegador:
   - limite de 50 MB por arquivo (configurável).
 - **iOS e Windows:** sessões ao vivo e arquivos não implementados (ver FEATURE_MATRIX).
 - **A sessão exige aceite do aparelho a cada vez**, por decisão de produto. Sem isso seria captura clandestina.
+
+## CI (GitHub Actions, run #4, commit 691651a)
+Todos os 6 jobs verdes: backend (testes + Docker), child-android (testes + lint + APK), parent-app (APK), parent-app-ios, child-ios (xcodebuild com pipefail — compila de verdade), child-windows (testes + publish).
 
 ## Próximas tarefas
 1. **Você**: rodar o roteiro de `docs/testing-real-devices.md` em 2 ou mais celulares e 2 famílias, e me passar a tabela de resultados mais os logs técnicos (aba Logs do console admin).
