@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Strings are inline PT-BR for now; i18n is a backlog item. -->
+    <issue id="SetTextI18n" severity="ignore" />
+    <issue id="GestureBackNavigation" severity="ignore" /> <!-- handled via OnBackInvokedDispatcher on API 33+ -->
+</lint>

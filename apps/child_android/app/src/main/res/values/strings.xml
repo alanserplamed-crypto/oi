@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">parental-platform (supervisionado)</string>
+    <string name="accessibility_label">parental-platform: aplicar regras de tempo de tela</string>
+    <string name="accessibility_description">Usado SOMENTE para identificar qual aplicativo está em primeiro plano e aplicar as regras definidas pelos responsáveis (bloqueios, horários e limites). Não lê o conteúdo das telas, mensagens, senhas ou o que é digitado.</string>
+</resources>
