@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.env
+*.log
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+captures/
+.idea/
+*.iml
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+apps/parent_app/build/
+# .NET
+bin/
+obj/
+*.user
+# OS
+.DS_Store
+# release artifacts are attached to GitHub Releases, not committed
+releases/

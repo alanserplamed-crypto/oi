@@ -1,0 +1,20 @@
+# Local/dev stack. For production put Caddy (automatic TLS) in front: see docs/deploy.md
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: parental_platform
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "pp"], interval: 5s, retries: 10 }
+  api:
+    build: ./backend
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://pp:${POSTGRES_PASSWORD}@db:5432/parental_platform
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    ports: ["8080:8080"]
+volumes:
+  pgdata:
