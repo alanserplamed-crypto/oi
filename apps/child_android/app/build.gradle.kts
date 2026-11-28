@@ -11,8 +11,8 @@ android {
         applicationId = "com.parentalplatform.child"
         minSdk = 26          // Android 8.0: notification channels, foreground services
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Default server for the pairing screen; can be changed by the guardian when pairing.
         buildConfigField("String", "DEFAULT_SERVER", "\"${project.findProperty("ppServer") ?: "https://"}\"")
     }
@@ -39,6 +39,8 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // libwebrtc packaged by GetStream (org.webrtc API; Google no longer publishes official Android artifacts).
+    implementation("io.getstream:stream-webrtc-android:1.3.10")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

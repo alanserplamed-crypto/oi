@@ -132,7 +132,7 @@ export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, polic
         coalesce(sum(size_bytes) FILTER (WHERE revoked_at IS NULL), 0)::float8 AS "activeBytes" FROM shared_files`);
     const errs = await db.query(`SELECT l.created_at AS "createdAt", d.name AS "deviceName", l.message FROM device_logs l JOIN devices d ON d.id = l.device_id
         WHERE l.tag = 'files' AND l.level IN ('warn','error') ORDER BY l.id DESC LIMIT 50`);
-    const perms = await db.query(`SELECT d.id, d.name, s.permissions->'files' AS files FROM devices d JOIN device_status s ON s.device_id = d.id WHERE d.revoked_at IS NULL`);
+    const perms = await db.query(`SELECT d.id, d.name, CASE WHEN s.permissions ? 'filesSystemPicker' THEN jsonb_build_object('systemPicker', s.permissions->'filesSystemPicker', 'shareSheet', s.permissions->'filesShareSheet', 'broadStorageAccess', s.permissions->'broadStorageAccess') END AS files FROM devices d JOIN device_status s ON s.device_id = d.id WHERE d.revoked_at IS NULL`);
     return { ...r.rows[0], recentErrors: errs.rows, devicePermissions: perms.rows };
   });
 

@@ -19,7 +19,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
-import android.util.Log
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -41,6 +40,7 @@ class AgentService : Service() {
     private var backoffMs = 2_000L
     private var lastUsageReport = 0L
     private var lastLocationReport = 0L
+    private var lastLogUpload = 0L
     @Volatile var connected = false; private set
 
     override fun onCreate() {
@@ -82,6 +82,7 @@ class AgentService : Service() {
         ws = Api.client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 connected = true; backoffMs = 2_000
+                AppLog.i("ws", "connected")
                 updateNotification()
                 worker.post { reportStatus(); reportUsage(force = true) }
             }
@@ -95,7 +96,7 @@ class AgentService : Service() {
         connected = false
         updateNotification()
         if (code == 4001 || code == 401) { onRevoked(); return }
-        Log.w(TAG, "ws down code=$code ${t?.message}")
+        AppLog.w("ws", "down code=$code ${t?.message ?: ""}")
         worker.postDelayed({ connect() }, backoffMs)
         backoffMs = (backoffMs * 2).coerceAtMost(5 * 60_000L) // bounded exponential backoff saves battery
     }
@@ -107,6 +108,9 @@ class AgentService : Service() {
             "time_request_decision" -> notifyChild(
                 if (m.optBoolean("approved")) "Pedido aprovado: +${m.optInt("minutes")} min" else "Pedido de mais tempo recusado", null)
             "revoked" -> onRevoked()
+            "media_request" -> onMediaRequest(m.getJSONObject("session"))
+            "signal" -> MediaService.instance?.onSignal(m.getJSONObject("data"))
+            "media_end" -> { MediaConsentActivity.closeIfFor(m.optString("sessionId")); MediaService.instance?.endFromServer(m.optString("reason")) }
         }
     }
 
@@ -141,6 +145,14 @@ class AgentService : Service() {
             "message" -> notifyChild("Mensagem dos responsáveis", c.optJSONObject("payload")?.optString("text")?.take(500))
             "lock_now" -> { store.localLock = true; BlockerService.instance?.recheck() }
             "unlock" -> { store.localLock = false }
+            "self_test" -> result.put("report", Diagnostics.run(this))
+            "upload_logs" -> { AppLog.i("agent", "log upload requested"); result.put("uploaded", uploadLogs()) }
+            "file_request" -> {
+                val p = c.optJSONObject("payload") ?: JSONObject()
+                notifyChild("Pedido de arquivo dos responsáveis", p.optString("message").take(300) + "\nToque para escolher (ou ignore).",
+                    Intent(this, ShareActivity::class.java).putExtra("requestMessage", p.optString("message")).putExtra("category", p.optString("category")))
+                result.put("notified", true)
+            }
             else -> { ok = false; result.put("error", "unsupported") }
         }
         finish(id, ok, result)
@@ -148,7 +160,7 @@ class AgentService : Service() {
 
     private fun finish(id: String, ok: Boolean, result: JSONObject) {
         runCatching { api().post("/v1/device/commands/$id/result", JSONObject().put("status", if (ok) "done" else "failed").put("result", result)) }
-            .onFailure { Log.w(TAG, "command result failed", it) }
+            .onFailure { AppLog.w("command", "result upload failed", it) }
     }
 
     // ---------------- periodic work ----------------
@@ -163,7 +175,8 @@ class AgentService : Service() {
                     Locator.current(this@AgentService) { l -> l?.let { worker.post { runCatching { postLocation(it.latitude, it.longitude, it.accuracy.toDouble(), it.time) } } } }
                 }
                 if (connected) ws?.send("""{"type":"ping"}""")
-            }.onFailure { Log.w(TAG, "tick", it) }
+                if (AppLog.hasUrgent || System.currentTimeMillis() - lastLogUpload > 5 * 60_000) uploadLogs()
+            }.onFailure { AppLog.w("agent", "tick failed", it) }
             worker.postDelayed(this, 30_000)
         }
     }
@@ -175,7 +188,7 @@ class AgentService : Service() {
                 .put("batteryLevel", level).put("charging", charging).put("network", networkType())
                 .put("permissions", Permissions.snapshot(this)).put("policyVersion", store.policyVersion)
                 .put("appVersion", BuildConfig.VERSION_NAME).put("osVersion", "Android ${Build.VERSION.RELEASE}"))
-        }.onFailure { if (it is ApiException && it.status == 401) onRevoked() else Log.w(TAG, "status", it) }
+        }.onFailure { if (it is ApiException && it.status == 401) onRevoked() else AppLog.w("status", "report failed", it) }
     }
 
     private fun reportUsage(force: Boolean) {
@@ -189,7 +202,7 @@ class AgentService : Service() {
             apps.put(JSONObject().put("appId", pkg).put("seconds", s.coerceAtMost(86400)).apply { Usage.label(this@AgentService, pkg)?.let { put("label", it.take(120)) } })
         }
         runCatching { api().post("/v1/device/usage", JSONObject().put("day", ZonedDateTime.now(zone).toLocalDate().toString()).put("apps", apps)) }
-            .onFailure { Log.w(TAG, "usage", it) }
+            .onFailure { AppLog.w("usage", "report failed", it) }
     }
 
     private fun postLocation(lat: Double, lng: Double, acc: Double, time: Long) {
@@ -205,12 +218,37 @@ class AgentService : Service() {
         }
     }
 
+    /** Sends a raw message over the realtime channel (used by the media session for signaling). */
+    fun sendWs(m: JSONObject): Boolean = ws?.send(m.toString()) ?: false
+
+    private fun uploadLogs(): Int {
+        lastLogUpload = System.currentTimeMillis()
+        val entries = AppLog.drain()
+        if (entries.length() == 0) return 0
+        return runCatching { api().post("/v1/device/logs", JSONObject().put("entries", entries)); entries.length() }
+            .getOrElse { AppLog.restore(entries); 0 }
+    }
+
+    /** Live session request: show the consent screen (never starts capture by itself). */
+    private fun onMediaRequest(session: JSONObject) {
+        AppLog.i("media", "request ${session.optString("kind")} from ${session.optString("requestedBy")}")
+        val i = Intent(this, MediaConsentActivity::class.java).putExtra("session", session.toString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // Direct start works when our accessibility service is bound (Android background-activity-start exemption);
+        // the high-priority notification is the fallback the user can tap.
+        runCatching { startActivity(i) }.onFailure { AppLog.w("media", "direct consent screen start blocked", it) }
+        val n = Notification.Builder(this, CH_MSG).setSmallIcon(android.R.drawable.presence_video_online)
+            .setContentTitle("Pedido de transmissão: ${session.optString("kind")}").setContentText("De ${session.optString("requestedBy")} — toque para aceitar ou recusar")
+            .setContentIntent(PendingIntent.getActivity(this, 2, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true).setTimeoutAfter(60_000).build()
+        getSystemService(NotificationManager::class.java).notify(MEDIA_REQ_NOTIF, n)
+    }
+
     fun zone(): ZoneId = runCatching { ZoneId.of(store.rules.timezone) }.getOrDefault(ZoneId.systemDefault())
 
     private fun api() = Api(store.server!!, store.token)
 
     private fun onRevoked() {
-        Log.i(TAG, "device revoked by guardian")
+        AppLog.i("agent", "device revoked by guardian")
         store.clear()
         notifyChild("Supervisão encerrada", "Este dispositivo foi desvinculado pelos responsáveis.")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -268,17 +306,19 @@ class AgentService : Service() {
 
     private fun updateNotification() = getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildStatusNotification())
 
-    private fun notifyChild(title: String, text: String?) {
-        val n = Notification.Builder(this, CH_MSG).setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build()
+    private fun notifyChild(title: String, text: String?, open: Intent? = null) {
+        val b = Notification.Builder(this, CH_MSG).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
+        open?.let { b.setContentIntent(PendingIntent.getActivity(this, (System.currentTimeMillis() % 10000).toInt(), it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)) }
+        val n = b.build()
         getSystemService(NotificationManager::class.java).notify((System.currentTimeMillis() % 100000).toInt(), n)
     }
 
     companion object {
-        private const val TAG = "PPAgent"
         private const val CH_STATUS = "status"
         private const val CH_MSG = "messages"
         private const val NOTIF_ID = 1
+        private const val MEDIA_REQ_NOTIF = 2
         const val ACTION_REPORT_NOW = "report_now"
         @Volatile var instance: AgentService? = null
 

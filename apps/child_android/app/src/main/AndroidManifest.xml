@@ -13,6 +13,15 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Live sessions: only after explicit on-device acceptance, with visible notification + OS indicator. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- Needed to resolve launcher labels of installed apps for reports (Play: declared use = parental control). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
@@ -41,6 +50,22 @@
                 <data android:scheme="parentalplatform" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".MediaConsentActivity" android:exported="false" android:launchMode="singleTop"
+            android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true" />
+
+        <!-- Files: the user picks files with the system picker, or shares from any app via the share sheet. -->
+        <activity android:name=".ShareActivity" android:exported="true" android:label="Compartilhar com responsáveis">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <service android:name=".MediaService" android:exported="false"
+            android:foregroundServiceType="camera|microphone|mediaProjection" />
 
         <activity android:name=".BlockActivity" android:exported="false"
             android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="" />

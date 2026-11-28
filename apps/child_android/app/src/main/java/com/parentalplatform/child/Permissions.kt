@@ -28,4 +28,8 @@ object Permissions {
         .put("backgroundLocation", Locator.hasBackground(ctx))
         .put("notifications", notifications(ctx))
         .put("batteryUnrestricted", batteryUnrestricted(ctx))
+        .put("camera", Diagnostics.has(ctx, Manifest.permission.CAMERA))
+        .put("microphone", Diagnostics.has(ctx, Manifest.permission.RECORD_AUDIO))
+        // Files module: system picker + share sheet need no storage permission (no broad media access requested).
+        .put("filesSystemPicker", true).put("filesShareSheet", true).put("broadStorageAccess", false)
 }

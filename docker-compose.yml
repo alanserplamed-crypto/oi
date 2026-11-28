@@ -1,4 +1,5 @@
-# Local/dev stack. For production put Caddy (automatic TLS) in front: see docs/deploy.md
+# Lab stack: Postgres + API/panels + coturn (TURN for WebRTC across NATs / mobile networks).
+# Production/TLS: put Caddy or a Cloudflare Tunnel in front of the API (see docs/testing-real-devices.md).
 services:
   db:
     image: postgres:16-alpine
@@ -14,7 +15,24 @@ services:
     environment:
       DATABASE_URL: postgres://pp:${POSTGRES_PASSWORD}@db:5432/parental_platform
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      FILES_MASTER_KEY: ${FILES_MASTER_KEY:?set FILES_MASTER_KEY in .env}
+      FILES_DIR: /data/files
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
       TRUST_PROXY: ${TRUST_PROXY:-0}
+    volumes: [files:/data/files]
     ports: ["8080:8080"]
+  turn:
+    image: coturn/coturn:4.6
+    network_mode: host   # TURN needs the relay port range reachable; host networking is simplest
+    command: >
+      -n --log-file=stdout --listening-port=3478 --fingerprint --use-auth-secret
+      --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env} --realm=parental-platform
+      --min-port=49160 --max-port=49200 --no-cli --no-tlsv1 --no-tlsv1_1
+      --external-ip=${TURN_EXTERNAL_IP:-}
+    profiles: ["turn"]
 volumes:
   pgdata:
+  files:

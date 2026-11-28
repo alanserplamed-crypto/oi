@@ -86,6 +86,8 @@ export async function buildApp({ cfg, db, hub = new Hub(), logger }: AppDeps): P
   const require = createRequire(import.meta.url);
   await app.register(fstatic, { root: path.dirname(require.resolve('leaflet/dist/leaflet.js')), prefix: '/vendor/leaflet/', decorateReply: false });
 
+  await app.register(fstatic, { root: path.dirname(require.resolve('qrcode-generator/qrcode.js')), prefix: '/vendor/qrcode/', decorateReply: false });
+
   app.addHook('onClose', async () => hub.closeAll());
   return { app, hub, media };
 }

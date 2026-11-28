@@ -40,5 +40,31 @@ Servidor → dispositivo: `hello{policy}`, `policy{policy}`, `command{command:{i
 Dispositivo → servidor: `ping`, `ack{commandId}`.
 Servidor → responsável: `hello`, `event{event:{kind,…}}` com `kind` ∈ `device_paired, device_online, device_offline, device_status, device_revoked, policy_updated, command_result, usage_updated, location, alert`.
 
+## Laboratório: admin, mídia, arquivos, logs
+| Método | Caminho | Notas |
+|---|---|---|
+| POST | /v1/ws-ticket | ticket de uso único (60 s) para WebSocket no navegador: `wss://…/v1/ws?ticket=` |
+| GET | /v1/admin/overview · families · devices · logs · media-sessions · files/health · grants · audit · admins | requer permissão de admin |
+| POST | /v1/admin/families `{familyName, guardianEmail, guardianName, guardianPassword}` · /families/:fid/guardians | `families.write` |
+| POST | /v1/admin/families/:fid/access `{reason, minutes, scopes[]}` | grant temporário (`family.access`) |
+| DELETE | /v1/admin/grants/:id · /v1/families/:fid/admin-access/:id | revogação (admin / família) |
+| POST/PUT | /v1/admin/users/:uid/disabled · /v1/admin/admins · /v1/admin/admins/:uid/permissions | |
+| GET | /v1/rtc/config | iceServers (STUN + TURN temporário) |
+| POST | /v1/families/:fid/devices/:did/media-sessions `{kind: camera\|microphone\|screen, options{facing,withAudio,maxWidth,fps}}` | 409 `device_offline` / `device_busy` |
+| GET/POST | /v1/families/:fid/media-sessions · /:id/end · /:id/stats | |
+| POST | /v1/device/media-sessions/:id/stats | métricas do encoder + bateria |
+| POST | /v1/device/files?name=&mime=&category=&note= (corpo octet-stream) · GET/DELETE /v1/device/files[/:id] | |
+| GET/DELETE | /v1/families/:fid/files[?q=&category=&deviceId=] · /:id/content · /:id/access-log · DELETE /:id | escopo `files` |
+| POST | /v1/families/:fid/devices/:did/file-requests `{message, category?}` | vira comando `file_request` |
+| POST | /v1/device/logs `{entries:[{level,tag,message,time}]}` · GET /v1/families/:fid/devices/:did/logs | |
+
+WebSocket da mídia:
+- Servidor → dispositivo: `media_request{session}`, `signal{sessionId,data}`, `media_end`.
+- Dispositivo → servidor: `media_accept{sessionId,battery}`, `media_decline`, `media_end{reason,battery,error?}`, `signal`.
+- Navegador → servidor: `signal{sessionId,data}`.
+- Servidor → navegador: `media{sessionId,status}`, `signal`, `media_stats`.
+
+Novos comandos: `self_test`, `upload_logs`, `file_request`.
+
 ## Regras (policy)
 Fonte da verdade: `backend/src/policy.ts`. Exemplos: `docs/contract/policy-examples.json`. IDs de app: pacote Android, `.exe` em minúsculas no Windows; no iOS os apps são escolhidos no aparelho (tokens opacos).

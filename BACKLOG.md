@@ -1,6 +1,13 @@
 # Backlog (prioridade de cima para baixo)
 
-## P0 — validar em aparelho (bloqueia a meta 1)
+## P0 — laboratório em aparelhos reais
+- [ ] Executar o roteiro completo (A/F/T/M/AR/AD) de `docs/testing-real-devices.md` com 2 ou mais famílias.
+- [ ] Medir no Android: bateria por minuto de sessão (câmera/mic/tela), dados por minuto em 640/960/1280 px, latência em Wi-Fi e em 4G com TURN.
+- [ ] Subir coturn com IP público e validar a rota `relay`.
+- [ ] Range requests para vídeo e miniaturas no servidor.
+- [ ] Gravar o resultado de cada teste individual no backend (histórico por dispositivo), além da tela.
+
+## P0 (anterior) — validar em aparelho
 - [ ] Rodar o roteiro `docs/testing-real-devices.md` em 2 celulares Android reais e registrar os resultados em PROJECT_STATUS.
 - [ ] Corrigir o que falhar (OEMs com otimização agressiva de bateria, Android 14/15/16).
 

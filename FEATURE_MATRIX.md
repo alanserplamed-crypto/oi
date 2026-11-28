@@ -32,10 +32,17 @@ Referência: pesquisa do FlashGet Kids em `docs/research/flashget-kids.md` (font
 | Categorias de sites / malware | Necessita PoC | ❌ backlog (lista de bloqueio DNS) | ❌ backlog | ❌ | campo no contrato |
 | Lista de apps instalados | Parcialmente viável | ❌ backlog | ❌ backlog | inviável | — |
 | Proteção contra desinstalação | Necessita PoC | ❌ backlog (Device Admin + alerta) | conta padrão + serviço | ❌ backlog (`denyAppRemoval`) | — |
-| Espelhamento de tela ao vivo | Restrita: só com consentimento por sessão | ❌ backlog: MediaProjection com diálogo do sistema + aviso visível | ❌ backlog: Windows.Graphics.Capture com borda | ReplayKit iniciado pela criança | — |
+| Compartilhamento de tela ao vivo | Viável **com consentimento por sessão** | 🔧 aceite no app + diálogo MediaProjection do sistema + notificação "Encerrar" + WebRTC | ❌ backlog (Windows.Graphics.Capture) | ReplayKit iniciado pela criança (backlog) | ✅ sinalização testada · 🔧 visualizador validado com peer Chromium |
+| Câmera ao vivo autorizada | Viável **somente com aceite no aparelho** (alternativa à "câmera remota" do FlashGet) | 🔧 Camera2 via WebRTC, FGS `camera`, indicador do Android | n/a | inviável (sem API) | idem |
+| Microfone ao vivo autorizado | Viável **somente com aceite no aparelho** (alternativa à "escuta ambiente") | 🔧 FGS `microphone`, indicador do Android | n/a | inviável | idem |
+| Diagnóstico de mídia (latência, FPS, resolução, bitrate, dados, perdas, rota ICE, bateria) | Viável | 🔧 stats do encoder + bateria a cada 3 s | — | — | ✅ painel (getStats) validado |
+| Arquivos compartilhados (fotos, vídeos, documentos) | Viável via seletor oficial | 🔧 Photo Picker / SAF / menu Compartilhar; sem permissão de armazenamento | ❌ backlog | ❌ backlog (PHPicker/Document picker) | ✅ criptografia em repouso, busca, categorias, revogação, registro de acessos |
+| Acesso a toda a galeria / pastas de outros apps | **Restrita — não implementar** | — | — | — | — |
+| Painel administrativo + acesso temporário às famílias | Viável | — | — | — | ✅ testado (grants com escopo, auditoria, revogação pela família) |
+| Logs técnicos remotos | Viável | 🔧 buffer + upload automático de erros | ❌ backlog | ❌ | ✅ testado |
 | Capturas silenciosas (Snapshot) | **Restrita — não implementar** | — | — | — | — |
-| Câmera remota | **Restrita — não implementar** (alternativa: videochamada aceita pela criança) | — | — | — | — |
-| Escuta ambiente / gravação | **Restrita — não implementar** (alternativa: chamada de voz aceita) | — | — | — | — |
+| Câmera remota **sem aceite** | **Restrita — não implementar** (substituída pela sessão autorizada acima) | — | — | — | — |
+| Escuta ambiente / gravação **sem aceite** | **Restrita — não implementar** (substituída pela sessão autorizada acima) | — | — | — | — |
 | Espelhar notificações / mensagens de terceiros | **Restrita — interceptação** | — | — | — | — |
 | Palavras-chave em conversas/telas | **Restrita — equivale a keylogging** | — | — | — | — |
 | SMS, chamadas, contatos | **Restrita** | — | — | — | — |

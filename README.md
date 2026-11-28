@@ -5,13 +5,13 @@ Concorrente funcional do FlashGet Kids, **sem** funcionalidades clandestinas (ve
 
 | Componente | Pasta | Tecnologia | Estado |
 |---|---|---|---|
-| Backend central | `backend/` | Node 22 + TypeScript, Fastify 5, PostgreSQL 16, WebSocket | funcional, 17 testes de integração |
+| Backend central + **painéis web (admin e família)** | `backend/`, `backend/web/` | Node 22 + TypeScript, Fastify 5, PostgreSQL 16, WebSocket, WebRTC (sinalização), JS puro | 28 testes de integração + E2E Chromium |
 | App dos responsáveis (Android + iOS) | `apps/parent_app/` | Flutter 3.50 | compila (APK), não testado em aparelho |
-| Supervisionado Android | `apps/child_android/` | Kotlin nativo, sem dependências além do OkHttp | compila (APK), 6 testes JVM |
+| Supervisionado Android | `apps/child_android/` | Kotlin nativo + OkHttp + libwebrtc | compila (APK), 6 testes JVM; sessões ao vivo e arquivos ainda sem teste em aparelho |
 | Supervisionado Windows | `apps/child_windows/` | .NET 10: serviço SYSTEM + agente de bandeja WinForms | compila, 8 testes do Core |
 | Supervisionado iOS | `apps/child_ios/` | Swift/SwiftUI, FamilyControls + ManagedSettings | código pronto, compilação só no CI macOS |
 
-**Comece por:** `PROJECT_STATUS.md` (o que funciona, o que falta testar) e `docs/testing-real-devices.md` (como instalar nos aparelhos).
+**Fase atual: laboratório** (backend + painéis web + APK Android). **Comece por:** `PROJECT_STATUS.md` (o que funciona, o que falta testar) e `docs/testing-real-devices.md` (como instalar nos aparelhos).
 
 ## Rodar o backend localmente
 

@@ -14,7 +14,39 @@
 - **Exclusão:** excluir um perfil apaga em cascata dispositivos, uso, localização e regras. `DELETE /v1/me` apaga a conta e as famílias em que o usuário é o único membro.
 - **Logs:** os logs do servidor ocultam `authorization`, `password` e `refreshToken`.
 
+## Modelo de acesso (RBAC multi-tenant)
+- **Tipos de conta:**
+  - `user` (responsável);
+  - `admin` e `superadmin` (equipe);
+  - dispositivo, com token próprio.
+- **Isolamento:** um responsável só acessa famílias das quais é membro. Toda query de família filtra por `family_id`. Os testes cobrem dispositivos, arquivos, sessões, logs, sinalização WebRTC e auditoria.
+- **Permissões de plataforma dos admins:** `families.read`, `families.write`, `family.access` e `admins.manage`. São configuráveis por admin, e o padrão vem de `ADMIN_DEFAULT_PERMISSIONS`.
+- **Acesso de admin a uma família** se dá **apenas** por *grant*:
+  - exige motivo, duração máxima (`ADMIN_GRANT_MAX_MINUTES`) e escopos (`read`, `control`, `media`, `files`), limitados por `ADMIN_GRANT_ALLOWED_SCOPES`;
+  - fica visível à família, que pode revogá-lo;
+  - toda ação sob o grant é auditada com `via_grant`;
+  - a revogação derruba a conexão em tempo real do admin.
+- **Restringir antes do lançamento comercial:** ajuste `ADMIN_GRANT_ALLOWED_SCOPES` (por exemplo `read`) e as permissões dos admins. O código não muda.
+
+## Sessões ao vivo (câmera, microfone, tela)
+- Toda sessão exige **aceite na tela do dispositivo** (`MediaConsentActivity`). Isso vale também para pedidos de admin, que aparecem identificados como "equipe de testes".
+- Na tela, o Android ainda exige o diálogo do sistema (MediaProjection).
+- Durante a sessão ficam visíveis:
+  - um serviço em primeiro plano do tipo correspondente;
+  - uma notificação com "ENCERRAR";
+  - o indicador de privacidade do Android.
+- A sessão expira em 60 s sem aceite, tem duração máxima de `MEDIA_MAX_MINUTES` e é encerrada se o dispositivo desconectar.
+- A mídia é ponto a ponto (DTLS-SRTP) ou via TURN. O servidor só retransmite a sinalização e grava metadados e métricas, nunca a mídia.
+
+## Arquivos
+- O dispositivo só envia o que a pessoa escolhe no seletor do sistema ou no menu Compartilhar. Nenhuma permissão de armazenamento é pedida.
+- Em repouso: AES-256-GCM com chave aleatória por arquivo, envolvida pela `FILES_MASTER_KEY`. Em trânsito: TLS. A integridade é verificada pela tag GCM.
+- Na visualização: `Content-Security-Policy: sandbox`. HTML, SVG e tipos desconhecidos nunca são renderizados inline.
+- Cada upload, visualização, exclusão e revogação vai para o `file_access_log`.
+
 ## Pendente / riscos conhecidos
+- O laboratório usa sessionStorage para os tokens do painel web. Avaliar cookies httpOnly e proteção CSRF antes da produção.
+- Os arquivos ficam no disco do servidor. Fazer backup da `FILES_MASTER_KEY` separado dos dados.
 - Falta push (FCM/APNs) e verificação de e-mail.
 - Não há 2FA nem recuperação de senha. Isso exige um serviço de e-mail, que precisa de autorização.
 - O hub é de instância única, sem alta disponibilidade.

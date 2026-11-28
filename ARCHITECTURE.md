@@ -14,6 +14,19 @@
              ▼ PostgreSQL 16
 ```
 
+## Laboratório (fase atual)
+- **Painéis web**: SPA em JS puro servida pelo próprio backend em `/`, sem etapa de build.
+  - `backend/web/js/admin.js`: console administrativo.
+  - `family.js`, `device.js`, `rules.js` e `files.js`: painel familiar.
+  - `media.js`: visualizador WebRTC e diagnóstico.
+  - Admins usam o **mesmo** painel familiar quando abrem uma família por grant.
+- **Mídia ao vivo**: WebRTC.
+  - O navegador faz a oferta (recvonly).
+  - O Android responde com Camera2 / AudioRecord / MediaProjection usando `io.getstream:stream-webrtc-android`.
+  - A sinalização passa pelo WebSocket existente (`signal`, `media_*`).
+  - STUN público e TURN coturn auto-hospedado, com credenciais HMAC temporárias.
+- **Arquivos**: upload em streaming (`application/octet-stream`), cifrado em disco (`FILES_DIR`) e indexado no Postgres.
+
 ## Decisões (e por quê)
 
 | Decisão | Motivo |
@@ -27,6 +40,8 @@
 | **Swift nativo no supervisionado iOS** | FamilyControls/ManagedSettings/DeviceActivity só existem em Swift. |
 | **.NET 10 no Windows, serviço + agente** | Serviço SYSTEM não pode ser encerrado por conta padrão; agente na sessão vê a janela em primeiro plano e mostra a UI visível. |
 | **Mapas OpenStreetMap (flutter_map)** | Sem chave de API paga. |
+| **WebRTC com libwebrtc da GetStream** | O Google não publica mais o artefato oficial do Android. O GetStream mantém builds atualizados com a API `org.webrtc`. |
+| **Painéis em JS puro (sem React/build)** | Menos dependências e deploy trivial; suficiente para o laboratório. Substituível depois sem mudar a API. |
 | **Sem FCM/APNs ainda** | Exige credenciais do contratante (Firebase/Apple). Hoje: WS + fila. Ver BACKLOG. |
 
 ## Fluxos principais

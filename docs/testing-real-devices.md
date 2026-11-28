@@ -1,66 +1,73 @@
-# Testar em aparelhos reais (meta 1: dois celulares vinculados)
+# Laboratório: testar em dispositivos reais
 
-Use apenas aparelhos próprios ou com autorização expressa.
+Use apenas aparelhos próprios ou com autorização expressa, e só arquivos fictícios.
 
-## 1. Subir o backend com HTTPS (custo zero)
-No seu computador (Linux, macOS ou Windows com Docker):
+## 1. Subir o servidor (backend + painéis web)
+Em um PC ou VPS com Docker:
 ```bash
-git clone <repo> && cd oi
-cp .env.example .env
-# edite .env: POSTGRES_PASSWORD=<senha forte>  JWT_SECRET=<saída de: openssl rand -base64 48>
+git clone <repo> && cd oi && cp .env.example .env
+# no .env:
+#   POSTGRES_PASSWORD, JWT_SECRET     → openssl rand -base64 48
+#   FILES_MASTER_KEY                  → openssl rand -base64 32  (guarde: sem ela os arquivos ficam ilegíveis)
+#   BOOTSTRAP_ADMIN_EMAIL e BOOTSTRAP_ADMIN_PASSWORD → primeiro superadmin
 docker compose up -d --build
-curl http://localhost:8080/health        # → {"ok":true}
+curl http://localhost:8080/health
 ```
-Para os celulares alcançarem o servidor com TLS, use um túnel gratuito da Cloudflare, sem conta:
+Sem Docker: `cd backend && npm ci && npm run dev`, com as mesmas variáveis exportadas.
+
+**HTTPS (obrigatório para os celulares e para a câmera/microfone no navegador):**
 ```bash
-cloudflared tunnel --url http://localhost:8080
-# copie a URL https://<algo>.trycloudflare.com exibida
+cloudflared tunnel --url http://localhost:8080    # gera https://<algo>.trycloudflare.com (grátis, sem conta)
 ```
-A URL muda a cada execução do túnel. Para algo fixo, use domínio próprio com Caddy ou um túnel nomeado.
+Abra essa URL no navegador: ela serve os dois painéis.
+- **Console admin:** entre com o superadmin.
+- **Painel familiar:** entre com a conta do responsável.
 
-**Alternativa só na rede local:** use `http://<IP-do-PC>:8080`. Funciona no APK supervisionado de debug e no agente Windows. O app dos responsáveis de release exige https; para http, rode `flutter run` em modo debug.
+**TURN (WebRTC por 4G/5G):** sem TURN, sessões entre redes móveis e Wi-Fi costumam falhar. O diagnóstico mostra "Rota ICE" e o log mostra `webrtc_connection_failed`. Para ativar:
+1. Numa máquina com IP público, defina `TURN_SECRET`, `TURN_EXTERNAL_IP` e `TURN_URLS=turn:<ip>:3478?transport=udp,turn:<ip>:3478?transport=tcp`.
+2. Rode `docker compose --profile turn up -d`.
+3. Libere UDP/TCP 3478 e UDP 49160–49200 no firewall.
 
-## 2. Baixar os apps
-Em GitHub → Actions → último run do workflow **CI** → *Artifacts*:
-- `child-android-debug-apk`: instale no celular da criança.
-- `parent-app-apk`: instale no celular do responsável.
-- `child-windows`: `PPService.exe`, `PPAgent.exe` e os scripts `install.ps1` e `uninstall.ps1`.
+O Cloudflare Tunnel **não** transporta TURN.
 
-Permita "instalar apps desconhecidos" no Android. Se o Play Protect avisar, é porque o app não está publicado e é assinado com chave de desenvolvimento.
+## 2. Instalar o APK supervisionado
+GitHub → Actions → run mais recente do **CI** → artifact `child-android-debug-apk` (≈45 MB, inclui o libwebrtc). Instale com "fontes desconhecidas" permitido.
 
-## 3. Roteiro de teste (anote o resultado de cada passo)
+## 3. Roteiro do laboratório (preencha a tabela de resultados)
 | # | Ação | Esperado |
 |---|---|---|
-| 1 | App responsáveis: informe a URL, crie a conta e depois um perfil ("João") | Perfil aparece na lista |
-| 2 | Toque em "Adicionar dispositivo" | QR, código XXXX-XXXX e contagem de 10 min |
-| 3 | Celular da criança: abra o app, informe a URL e o código, marque o consentimento e toque em Vincular | Tela "Dispositivo supervisionado" e notificação permanente |
-| 4 | No app do responsável | Mostra "foi vinculado!"; dispositivo online com bateria |
-| 5 | Criança: conceda as permissões da lista (Acesso ao uso, Acessibilidade, Notificações, Localização "o tempo todo", bateria sem restrição) | Itens viram ✅; o responsável vê as permissões |
-| 6 | Responsável: "Testar conexão" | Snackbar "concluído" em 1–2 s |
-| 7 | Regras → ativar localização → salvar → "Localizar agora" | Pino no mapa |
-| 8 | "Tocar" / "Mensagem" | Alarme ou notificação na criança |
-| 9 | Regras → bloquear um app usado hoje → salvar → criança abre o app | Tela "Pausa" na hora |
-| 10 | Bloqueio → "Pedir mais 15 min" → responsável aprova em Alertas | Criança recebe "Pedido aprovado" (para limites) |
-| 11 | Criança: SOS | Alerta SOS com localização no responsável |
-| 12 | Modo avião na criança por mais de 30 min | Alerta "Dispositivo desconectado"; ao voltar, comandos pendentes são executados |
-| 13 | Criança desativa a Acessibilidade | Alerta "Permissão desativada" |
-| 14 | Responsável desvincula | Notificação "Supervisão encerrada"; app volta à tela de vinculação |
+| A1 | Console admin → Famílias → criar "Família Teste 1" com e-mail e senha do responsável | Família listada |
+| A2 | Repita para uma 2ª família (teste de isolamento) | — |
+| F1 | Responsável entra pelo mesmo endereço → "Adicionar perfil" → "+ Vincular dispositivo" | QR + código com contagem de 10 min |
+| F2 | Celular: abra o app, informe a URL https e o código (ou escaneie o QR com a câmera do sistema), aceite o termo | Painel mostra "vinculado com sucesso" |
+| F3 | No celular, conceda as permissões da lista (uso, acessibilidade, notificações, localização "o tempo todo", câmera, microfone, bateria sem restrição) | Permissões ficam ✓ na página do dispositivo |
+| T1 | Página do dispositivo → **Testes individuais**: Conexão (ping) | `done` com latência em ms |
+| T2 | Autodiagnóstico | JSON com câmeras, microfone, provedores de localização, energia e rede |
+| T3 | Regras → "Alternar localização" → salvar; depois "Localização agora" | Ponto no mapa |
+| T4 | Tocar alarme / Mensagem / Pausar / Liberar | Efeito visível no celular |
+| T5 | Enviar logs técnicos | Logs aparecem na tabela e no console admin |
+| M1 | Sessão ao vivo → Câmera → Solicitar | Celular mostra o pedido; após "Aceitar", o vídeo aparece no painel, com notificação "🔴 Transmitindo" e indicador verde do Android |
+| M2 | Observe o diagnóstico por 2 min (Wi-Fi) e depois por 2 min (4G) | Anote latência, FPS, resolução, kbps, MB, perdas, rota ICE e bateria início → fim |
+| M3 | Encerre pelo **celular** (botão ENCERRAR na notificação) | Painel mostra `ended` (por: device) |
+| M4 | Microfone, com "Ativar som" no painel | Áudio audível; indicador de microfone no Android |
+| M5 | Compartilhamento de tela | O Android mostra o diálogo do sistema; após confirmar, a tela aparece no painel |
+| M6 | Solicite e toque em **Recusar** no celular | Painel mostra `declined` |
+| M7 | Solicite e não responda por 60 s | `expired` |
+| AR1 | No celular: "📁 Compartilhar arquivos" → escolher 1 foto, 1 vídeo e 1 PDF **fictícios** | Painel → Arquivos: miniaturas, reprodução e visualização |
+| AR2 | Pesquisa por nome e filtro por categoria | Filtra corretamente |
+| AR3 | Em outro app (Galeria), use "Compartilhar → Compartilhar com responsáveis" | Arquivo chega |
+| AR4 | No celular, use "Parar de compartilhar" | Some do painel; o acesso retorna 404 |
+| AR5 | Painel → Pedir arquivo… | Notificação no celular abre o seletor |
+| AD1 | Console admin → Famílias → "Abrir painel…" com motivo e escopos | Faixa amarela "Sessão administrativa"; todas as funções disponíveis |
+| AD2 | Responsável → seção "Acessos administrativos" → Revogar | O admin perde o acesso na hora |
+| AD3 | Logado na Família 1, tente abrir a URL de um dispositivo da Família 2 | "Sem permissão" |
 
 Problemas comuns:
-- Xiaomi, Samsung e Huawei matam serviços em segundo plano: ative "Sem restrição" de bateria e "Início automático". Mande o modelo e a versão do Android se a conexão cair.
-- No Android 13 ou superior, a Acessibilidade de APK fora da loja vem bloqueada. Libere em Configurações > Apps > parental-platform > ⋮ > "Permitir configurações restritas".
+- **Xiaomi, Samsung e Huawei:** marque "Sem restrição" de bateria e "Início automático".
+- **Android 13 ou superior:** em Configurações > Apps > app > ⋮, ative "Permitir configurações restritas" antes da Acessibilidade.
+- **Pedido de transmissão sem tela de aceite:** com a Acessibilidade desligada, o Android bloqueia abrir telas em segundo plano. Toque na notificação "Pedido de transmissão".
 
-## 4. Windows
-1. Crie uma conta **padrão** (não administrador) para a criança.
-2. Em PowerShell **como administrador**, na pasta baixada:
-   `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Server https://<url> -Code XXXXXXXX`
-3. Faça login na conta da criança: o ícone de escudo aparece na bandeja.
-4. Teste: bloquear `notepad.exe`, que deve ser encerrado em até 2 s; limite diário de 1 min, que deve mostrar a tela de pausa; site bloqueado `example.com`; "Pausar agora".
-
-## 5. iOS (depende do contratante)
-Requisitos:
-- Conta Apple Developer (paga, US$ 99/ano), que precisa da sua autorização.
-- Solicitação do entitlement **Family Controls (Distribution)** à Apple.
-- iPhone da criança cadastrado como criança no Compartilhamento Familiar.
-
-Para desenvolvimento é possível usar o entitlement de desenvolvimento com Xcode e o próprio iPhone. Gere o projeto com `cd apps/child_ios && xcodegen generate` e abra no Xcode.
+## 4. Testes automatizados disponíveis
+- `cd backend && npm test`: 28 testes de integração.
+- `backend/e2e`: E2E do painel e WebRTC num navegador real.
+- `cd apps/child_android && ./gradlew :app:testDebugUnitTest`: motor de regras e contrato.

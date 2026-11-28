@@ -37,6 +37,8 @@ class MainActivity : Activity() {
             text("Perfil: ${store.childName ?: "-"}\nFamília: ${store.familyName ?: "-"}\nConexão: ${if (AgentService.instance?.connected == true) "online" else "offline (regras continuam valendo)"}")
 
             button("🆘  SOS — pedir ajuda agora") { sos() }
+            MediaService.instance?.let { m -> button("🔴 Transmissão ao vivo em andamento — ENCERRAR") { m.end("ended_on_device_app"); render(store) } }
+            button("📁 Compartilhar arquivos com os responsáveis") { startActivity(Intent(this@MainActivity, ShareActivity::class.java)) }
 
             text("Hoje", 18f, bold = true)
             val used = usage.filterKeys { it != packageName }.values.sum() / 60
@@ -62,6 +64,8 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
                 else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
+            perm("Câmera (somente em transmissões que você aceitar)", Diagnostics.has(context, Manifest.permission.CAMERA)) { requestPermissions(arrayOf(Manifest.permission.CAMERA), 4) }
+            perm("Microfone (somente em transmissões que você aceitar)", Diagnostics.has(context, Manifest.permission.RECORD_AUDIO)) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5) }
             perm("Localização", Locator.hasPermission(context)) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2) }
             if (Locator.hasPermission(context)) perm("Localização em segundo plano (\"Permitir o tempo todo\")", Locator.hasBackground(context)) {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 3)
