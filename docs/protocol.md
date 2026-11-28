@@ -64,6 +64,8 @@ WebSocket da mídia:
 - Navegador → servidor: `signal{sessionId,data}`.
 - Servidor → navegador: `media{sessionId,status}`, `signal`, `media_stats`.
 
+Controle de câmera (dentro de `signal.data`): navegador → dispositivo `{control:{action:'switch_camera', facing?:'front'|'back'}}`; dispositivo → navegador `{controlResult:{action, ok, facing, available[], error?}}`. Esse resultado também é enviado logo após a answer, com `action:'camera_state'`.
+
 Novos comandos: `self_test`, `upload_logs`, `file_request`.
 
 ## Regras (policy)

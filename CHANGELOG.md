@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1 — 2026-11-28
+- Sessão de câmera: troca entre câmera frontal e traseira durante a transmissão, sem reconectar. O painel tem botões "Alternar", "Frontal" e "Traseira" e mostra a câmera ativa. No Android, a notificação mostra qual lente está transmitindo.
+
 ## 0.2.0 — 2026-11-28 (laboratório)
 - Funções `superadmin` e `admin`, com permissões configuráveis.
 - Grants temporários, auditados e revogáveis pela família para o admin abrir painéis familiares.

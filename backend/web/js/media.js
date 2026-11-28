@@ -31,6 +31,11 @@ export class MediaViewer {
     } else if (m.type === 'signal') {
       const d = m.data;
       if (d.sdp) { await this.pc.setRemoteDescription(d.sdp); this.log('answer recebida'); for (const c of this.pendingIce.splice(0)) await this.pc.addIceCandidate(c).catch((e) => this.log('ICE erro ' + e)); }
+      else if (d.controlResult) {
+        const r = d.controlResult;
+        this.log(`controle ${r.action}: ${r.ok ? 'ok' : 'falhou (' + r.error + ')'} · câmera atual: ${r.facing ?? '-'} · disponíveis: ${(r.available ?? []).join(', ') || '-'}`);
+        this.ui.camera(r);
+      }
       else if (d.candidate) { if (this.pc.remoteDescription) await this.pc.addIceCandidate(d.candidate).catch((e) => this.log('ICE erro ' + e)); else this.pendingIce.push(d.candidate); }
     } else if (m.type === 'media_stats') { this.deviceStats = m.stats; this.ui.deviceStats(m.stats); }
     else if (m.type === 'error') this.log('erro do servidor: ' + m.error);
@@ -95,6 +100,13 @@ export class MediaViewer {
     if (!this.lastPost || now - this.lastPost > 5000) { this.lastPost = now; api('POST', `/v1/families/${this.fid}/media-sessions/${this.id}/stats`, summary).catch(() => {}); }
   }
 
+  /** Camera sessions: switch front/back on the device without renegotiating (facing omitted = toggle). */
+  switchCamera(facing) {
+    if (this.kind !== 'camera' || !this.pc) return false;
+    this.log(`pedindo troca de câmera${facing ? ' para ' + facing : ''}…`);
+    return rt.send({ type: 'signal', sessionId: this.id, data: { control: { action: 'switch_camera', ...(facing ? { facing } : {}) } } });
+  }
+
   async stop() {
     if (this.id) await api('POST', `/v1/families/${this.fid}/media-sessions/${this.id}/end`, { reason: 'ended_by_viewer' }).catch((e) => toast('Erro ao encerrar: ' + e.code));
     this.cleanup(true);
@@ -118,6 +130,21 @@ export function mediaPanel(fid, did, onDone) {
   const videoBox = h('div'), statsBox = h('div', { class: 'kv' }), devBox = h('div', { class: 'kv' }), logBox = h('pre', {}, ''), statusEl = h('span', { class: 'pill' }, 'inativo'), connEl = h('span', { class: 'pill' }, '-');
   let viewer = null;
   const startBtn = h('button', {}, 'Solicitar sessão'), stopBtn = h('button', { class: 'danger', disabled: true }, 'Encerrar sessão');
+  const camLabel = h('span', { class: 'pill' }, 'câmera: -');
+  const camBtns = {
+    toggle: h('button', { class: 'sec', disabled: true, onclick: () => viewer?.switchCamera() }, '🔄 Alternar frente/verso'),
+    front: h('button', { class: 'sec', disabled: true, onclick: () => viewer?.switchCamera('front') }, 'Frontal'),
+    back: h('button', { class: 'sec', disabled: true, onclick: () => viewer?.switchCamera('back') }, 'Traseira'),
+  };
+  const setCamButtons = (r) => {
+    const avail = new Set(r?.available ?? []);
+    camBtns.toggle.disabled = !r || avail.size < 2;
+    camBtns.front.disabled = !r || !avail.has('front') || r.facing === 'front';
+    camBtns.back.disabled = !r || !avail.has('back') || r.facing === 'back';
+    camLabel.textContent = `câmera: ${r?.facing === 'front' ? 'frontal' : r?.facing === 'back' ? 'traseira' : '-'}`;
+    camLabel.className = `pill ${r?.facing ? 'ok' : ''}`;
+  };
+  const camRow = h('div', { class: 'row', style: { display: 'none' } }, '📷', camLabel, camBtns.toggle, camBtns.front, camBtns.back);
   const kv = (box, o) => box.replaceChildren(...Object.entries(o).flatMap(([k, v]) => [h('b', {}, k), h('span', {}, v == null ? '-' : String(v))]));
   const ui = {
     log: (s) => { logBox.textContent = s + '\n' + logBox.textContent; },
@@ -135,7 +162,8 @@ export function mediaPanel(fid, did, onDone) {
       'Bitrate (kbps)': s.bitrateKbps, 'Dados recebidos': `${(s.totalBytes / 1048576).toFixed(2)} MB`, 'Pacotes perdidos': s.packetsLost, 'Quadros descartados': s.framesDropped, 'Congelamentos': s.freezes,
       'Rota ICE': s.route, 'Codec': s.codec, 'Desconexões': s.disconnects, 'Tempo até 1º quadro (ms)': s.setupMs, 'Estado': s.state }),
     deviceStats: (s) => kv(devBox, s),
-    ended: () => { startBtn.disabled = false; stopBtn.disabled = true; onDone?.(); },
+    camera: (r) => { camRow.style.display = ''; if (!r.ok) toast(`Troca de câmera falhou: ${r.error}`); setCamButtons(r); },
+    ended: () => { startBtn.disabled = false; stopBtn.disabled = true; setCamButtons(null); camRow.style.display = 'none'; onDone?.(); },
   };
   startBtn.onclick = async () => {
     logBox.textContent = ''; videoBox.replaceChildren(); statsBox.replaceChildren(); devBox.replaceChildren();
@@ -147,6 +175,7 @@ export function mediaPanel(fid, did, onDone) {
   const el = h('div', { class: 'card' }, h('h3', {}, '🎥 Sessão ao vivo autorizada (WebRTC)'),
     h('p', { class: 'muted' }, 'O dispositivo exibe um pedido que precisa ser ACEITO pela pessoa que está com ele; durante a sessão há notificação permanente com botão "Encerrar" e o indicador de privacidade do Android. Tela: o Android também exige confirmação do sistema.'),
     h('div', { class: 'row' }, 'Tipo', kind, 'Câmera', facing, h('label', { style: { display: 'inline' } }, withAudio, ' com áudio'), 'Largura máx.', maxWidth, fps, startBtn, stopBtn, statusEl, connEl),
+    camRow,
     h('div', { class: 'grid' }, h('div', {}, videoBox), h('div', {}, h('h3', {}, 'Diagnóstico (navegador)'), statsBox, h('h3', {}, 'Diagnóstico (dispositivo)'), devBox)),
     h('details', { open: true }, h('summary', {}, 'Log da sessão'), logBox));
   return el;

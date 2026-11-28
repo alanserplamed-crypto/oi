@@ -29,6 +29,11 @@ ws.on('message', async (raw) => {
     }, m.session.iceServers);
     ws.send(JSON.stringify({ type: 'media_accept', sessionId: m.session.id, battery: 90 }));
   }
+  if (m.type === 'signal' && m.data.control) {
+    globalThis.facing = m.data.control.facing ?? (globalThis.facing === 'front' ? 'back' : 'front');
+    ws.send(JSON.stringify({ type: 'signal', sessionId: m.sessionId, data: { controlResult: { action: 'switch_camera', ok: true, facing: globalThis.facing, available: ['front', 'back'] } } }));
+    return;
+  }
   if (m.type === 'signal') {
     await peer.evaluate(async (d) => {
       if (d.sdp) {
@@ -39,6 +44,7 @@ ws.on('message', async (raw) => {
         }
         const a = await window.pc.createAnswer(); await window.pc.setLocalDescription(a);
         window.sendSignal({ sdp: { type: a.type, sdp: a.sdp } });
+        window.sendSignal({ controlResult: { action: 'camera_state', ok: true, facing: 'back', available: ['front', 'back'] } });
       } else if (d.candidate) await window.pc.addIceCandidate(d.candidate);
     }, m.data);
   }
@@ -63,6 +69,13 @@ const video = await viewer.evaluate(() => { const v = document.querySelector('vi
 console.log('video element:', video);
 for (const k of ['Latência estimada (ms)', 'RTT (ms)', 'FPS', 'Resolução', 'Bitrate (kbps)', 'Dados recebidos', 'Pacotes perdidos', 'Rota ICE', 'Codec', 'Tempo até 1º quadro (ms)', 'Estado']) console.log(`  ${k}: ${kv[k]}`);
 await viewer.screenshot({ path: `${process.env.OUT ?? "/tmp"}/05-webrtc.png`, fullPage: true });
+// camera switching UI
+await viewer.waitForSelector('.pill:has-text("câmera: traseira")');
+await viewer.click('button:has-text("Alternar frente/verso")');
+await viewer.waitForSelector('.pill:has-text("câmera: frontal")');
+await viewer.click('button:has-text("Traseira")');
+await viewer.waitForSelector('.pill:has-text("câmera: traseira")');
+console.log('camera switch UI: traseira -> frontal -> traseira OK; frontal button enabled:', await viewer.locator('button:has-text("Frontal")').isEnabled());
 await viewer.click('button:has-text("Encerrar sessão")');
 await viewer.waitForSelector('.pill:has-text("ended")', { timeout: 10000 });
 const sessions = await fetch(`${BASE}/v1/families/${reg.familyId}/media-sessions`, { headers: { authorization: `Bearer ${reg.accessToken}` } }).then(j);

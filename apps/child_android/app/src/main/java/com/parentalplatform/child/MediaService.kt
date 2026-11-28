@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -50,6 +51,10 @@ class MediaService : Service() {
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var capturer: VideoCapturer? = null
+    /** "front" | "back" for camera sessions; shown in the notification so the user always knows which camera is live. */
+    @Volatile private var facing: String? = null
+    private var cameraNames: Map<String, String> = emptyMap() // facing -> Camera2 device name
+    private var switching = false
     private var textureHelper: SurfaceTextureHelper? = null
     private var videoTrack: VideoTrack? = null
     private var audioTrack: AudioTrack? = null
@@ -71,6 +76,7 @@ class MediaService : Service() {
         startForegroundFor(kind, withAudio)
         try {
             setupPeer(kind, withAudio, intent.getParcelableExtraCompat("projection"))
+            updateNotification()
             startedAt = System.currentTimeMillis()
             AgentService.instance?.sendWs(JSONObject().put("type", "media_accept").put("sessionId", sessionId).put("battery", Diagnostics.batteryLevel(this)))
             AppLog.i("media", "session ${sessionId.take(8)} accepted: $kind audio=$withAudio")
@@ -85,17 +91,29 @@ class MediaService : Service() {
     private fun startForegroundFor(kind: String, withAudio: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Transmissão ao vivo", NotificationManager.IMPORTANCE_HIGH))
-        val stop = PendingIntent.getService(this, 1, Intent(this, MediaService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val what = when (kind) { "camera" -> "a câmera"; "microphone" -> "o microfone"; else -> "a tela" }
-        val n = Notification.Builder(this, CH).setSmallIcon(android.R.drawable.presence_video_online)
-            .setContentTitle("🔴 Transmitindo $what").setContentText("Para: ${session.optString("requestedBy")} — toque em ENCERRAR para parar")
-            .setOngoing(true).setCategory(Notification.CATEGORY_CALL)
-            .addAction(Notification.Action.Builder(null, "ENCERRAR", stop).build()).build()
+        val n = buildNotification(kind)
         if (Build.VERSION.SDK_INT >= 30) {
             var type = when (kind) { "camera" -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA; "screen" -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION; else -> 0 }
             if (withAudio) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             startForeground(NOTIF, n, type)
         } else startForeground(NOTIF, n)
+    }
+
+    private fun buildNotification(kind: String): Notification {
+        val stop = PendingIntent.getService(this, 1, Intent(this, MediaService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val what = when (kind) {
+            "camera" -> when (facing) { "front" -> "a câmera FRONTAL"; "back" -> "a câmera TRASEIRA"; else -> "a câmera" }
+            "microphone" -> "o microfone"; else -> "a tela"
+        }
+        return Notification.Builder(this, CH).setSmallIcon(android.R.drawable.presence_video_online)
+            .setContentTitle("🔴 Transmitindo $what").setContentText("Para: ${session.optString("requestedBy")} — toque em ENCERRAR para parar")
+            .setOngoing(true).setCategory(Notification.CATEGORY_CALL).setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, "ENCERRAR", stop).build()).build()
+    }
+
+    private fun updateNotification() {
+        if (ended) return
+        getSystemService(NotificationManager::class.java).notify(NOTIF, buildNotification(session.getString("kind")))
     }
 
     private fun setupPeer(kind: String, withAudio: Boolean, projection: Intent?) {
@@ -124,8 +142,15 @@ class MediaService : Service() {
         if (kind == "camera" || kind == "screen") {
             val cap: VideoCapturer = if (kind == "camera") {
                 val en = Camera2Enumerator(this)
-                val front = opts.optString("facing") == "front"
-                val name = en.deviceNames.firstOrNull { if (front) en.isFrontFacing(it) else en.isBackFacing(it) } ?: en.deviceNames.firstOrNull() ?: error("no camera")
+                cameraNames = buildMap {
+                    en.deviceNames.firstOrNull { en.isFrontFacing(it) }?.let { put("front", it) }
+                    en.deviceNames.firstOrNull { en.isBackFacing(it) }?.let { put("back", it) }
+                }
+                val wanted = if (opts.optString("facing") == "front") "front" else "back"
+                val chosen = if (cameraNames.containsKey(wanted)) wanted else cameraNames.keys.firstOrNull()
+                val name = chosen?.let { cameraNames[it] } ?: en.deviceNames.firstOrNull() ?: error("no camera")
+                facing = chosen
+                AppLog.i("media", "cameras available: ${cameraNames.keys} starting=$chosen")
                 en.createCapturer(name, null) ?: error("camera capturer unavailable")
             } else {
                 ScreenCapturerAndroid(projection ?: error("missing MediaProjection consent"), object : MediaProjection.Callback() {
@@ -145,6 +170,7 @@ class MediaService : Service() {
 
     // ------------- signaling (via AgentService WebSocket) -------------
     fun onSignal(data: JSONObject) = main.post {
+        data.optJSONObject("control")?.let { handleControl(it); return@post }
         val p = pc ?: return@post
         data.optJSONObject("sdp")?.let { sdp ->
             p.setRemoteDescription(Sdp("setRemote") {
@@ -154,6 +180,7 @@ class MediaService : Service() {
                     p.createAnswer(Sdp("createAnswer") { desc ->
                         p.setLocalDescription(Sdp("setLocal") {
                             send(JSONObject().put("sdp", JSONObject().put("type", "answer").put("sdp", desc!!.description)))
+                            if (facing != null) sendControlResult("camera_state", true)
                         }, desc)
                     }, MediaConstraints())
                 }
@@ -163,6 +190,41 @@ class MediaService : Service() {
             val ic = IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex"), c.getString("candidate"))
             if (p.remoteDescription == null) pendingIce += ic else p.addIceCandidate(ic)
         }
+    }
+
+    /**
+     * Viewer controls relayed through the authorised signaling channel.
+     * switch_camera: {action, facing?: "front"|"back"} — without facing, toggles. Capture keeps running (no renegotiation).
+     */
+    private fun handleControl(c: JSONObject) {
+        val action = c.optString("action")
+        if (action != "switch_camera") { sendControlResult(action, false, "unsupported_action"); return }
+        val cam = capturer as? CameraVideoCapturer ?: run { sendControlResult(action, false, "not_a_camera_session"); return }
+        if (switching) { sendControlResult(action, false, "switch_in_progress"); return }
+        val target = c.optString("facing").takeIf { it == "front" || it == "back" } ?: if (facing == "front") "back" else "front"
+        if (target == facing) { sendControlResult(action, true); return }
+        val name = cameraNames[target] ?: run { sendControlResult(action, false, "no_${target}_camera_on_device"); return }
+        switching = true
+        cam.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                main.post {
+                    switching = false
+                    facing = if (isFrontCamera) "front" else "back"
+                    AppLog.i("media", "camera switched to $facing")
+                    updateNotification()
+                    sendControlResult(action, true)
+                }
+            }
+            override fun onCameraSwitchError(error: String?) {
+                main.post { switching = false; AppLog.e("media", "camera switch failed: $error"); sendControlResult(action, false, error ?: "switch_failed") }
+            }
+        }, name)
+    }
+
+    private fun sendControlResult(action: String, ok: Boolean, error: String? = null) {
+        send(JSONObject().put("controlResult", JSONObject().put("action", action).put("ok", ok)
+            .put("facing", facing ?: JSONObject.NULL).put("available", org.json.JSONArray(cameraNames.keys.toList()))
+            .apply { error?.let { put("error", it) } }))
     }
 
     /** Puts our tracks on the transceivers created by the viewer's recv-only offer. */
@@ -228,7 +290,7 @@ class MediaService : Service() {
                 if (lastT > 0) o.put("sendKbps", ((bytes - lastBytes) * 8 / ((now - lastT).coerceAtLeast(1)))) // bits/ms == kbps
                 lastBytes = bytes; lastT = now
                 o.put("sentMB", String.format("%.2f", bytes / 1048576.0)).put("battery", Diagnostics.batteryLevel(this@MediaService) ?: JSONObject.NULL)
-                    .put("elapsedS", (now - startedAt) / 1000)
+                    .put("elapsedS", (now - startedAt) / 1000).put("camera", facing ?: JSONObject.NULL)
                 Thread { runCatching { Api(Store(this@MediaService).server!!, Store(this@MediaService).token).post("/v1/device/media-sessions/$sessionId/stats", o) } }.start()
             }
             main.postDelayed(this, 3000)

@@ -48,6 +48,13 @@ Bugs reais encontrados e corrigidos pelos testes no navegador:
 | Arquivos: Photo Picker / SAF / menu Compartilhar, categorias, nota, lista "meus arquivos", parar de compartilhar, pedido de arquivo por notificação | 🔧 |
 | Logs técnicos (buffer, upload automático de warn/error, comando `upload_logs`), autodiagnóstico `self_test` | 🔧 |
 
+## Troca de câmera frontal/traseira (ciclo 3)
+| Item | Estado | Evidência |
+|---|---|---|
+| Controle `switch_camera` (alternar ou escolher frontal/traseira) pelo canal de sinalização autorizado da sessão | ✅ relay testado | `test/lab.test.ts` (28 testes) |
+| Painel: botões "Alternar frente/verso", "Frontal", "Traseira" e indicador da câmera ativa | ✅ | `e2e/rtc-test.mjs`: traseira → frontal → traseira, sem erro de console. O peer de teste só **responde ao protocolo**, porque a câmera sintética do Chromium não troca de lente |
+| Android: `CameraVideoCapturer.switchCamera` sem renegociar, câmera ativa na notificação ("Transmitindo a câmera FRONTAL/TRASEIRA") e nas métricas do dispositivo | 🔧 compila, lint sem erros, **falta testar em aparelho** | — |
+
 ## Limitações conhecidas
 - **Sem emulador aqui** (sem KVM): nada do Android rodou ainda. Riscos principais no aparelho:
   - abrir a tela de aceite a partir do segundo plano (há notificação de fallback);

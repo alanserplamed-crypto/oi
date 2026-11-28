@@ -123,6 +123,11 @@ describe('lab: admin, isolation, media signaling, files, logs', () => {
     expect((await api(s.base, 'POST', `/v1/families/${st.A.fid}/media-sessions/${sid}/stats`, { token: st.A.token, body: { fps: 24, width: 640, height: 480, bitrateKbps: 900, rttMs: 42 } })).status).toBe(204);
     expect((await api(s.base, 'POST', `/v1/device/media-sessions/${sid}/stats`, { token: st.A.dtoken, body: { fps: 25, encoder: 'hw' } })).status).toBe(204);
     await st.viewerA.next((m: any) => m.type === 'media_stats');
+    // camera switch control: viewer -> device, result device -> viewer (only through the authorised session)
+    st.viewerA.send({ type: 'signal', sessionId: sid, data: { control: { action: 'switch_camera', facing: 'back' } } });
+    expect((await st.devA.next((m: any) => m.type === 'signal' && m.data.control)).data.control).toEqual({ action: 'switch_camera', facing: 'back' });
+    st.devA.send({ type: 'signal', sessionId: sid, data: { controlResult: { action: 'switch_camera', ok: true, facing: 'back', available: ['front', 'back'] } } });
+    expect((await st.viewerA.next((m: any) => m.type === 'signal' && m.data.controlResult)).data.controlResult.facing).toBe('back');
     st.devA.send({ type: 'media_end', sessionId: sid, reason: 'child_pressed_stop', battery: 78 });
     const end = await st.viewerA.next((m: any) => m.type === 'media' && m.status === 'ended');
     expect(end.endedBy).toBe('device');

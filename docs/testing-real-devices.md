@@ -47,6 +47,7 @@ GitHub → Actions → run mais recente do **CI** → artifact `child-android-de
 | T4 | Tocar alarme / Mensagem / Pausar / Liberar | Efeito visível no celular |
 | T5 | Enviar logs técnicos | Logs aparecem na tabela e no console admin |
 | M1 | Sessão ao vivo → Câmera → Solicitar | Celular mostra o pedido; após "Aceitar", o vídeo aparece no painel, com notificação "🔴 Transmitindo" e indicador verde do Android |
+| M1b | Durante a sessão de câmera: "🔄 Alternar frente/verso", depois "Frontal" e "Traseira" | O vídeo troca de lente em ~1 s sem reconectar; o painel e a notificação do celular mostram a câmera ativa |
 | M2 | Observe o diagnóstico por 2 min (Wi-Fi) e depois por 2 min (4G) | Anote latência, FPS, resolução, kbps, MB, perdas, rota ICE e bateria início → fim |
 | M3 | Encerre pelo **celular** (botão ENCERRAR na notificação) | Painel mostra `ended` (por: device) |
 | M4 | Microfone, com "Ativar som" no painel | Áudio audível; indicador de microfone no Android |
