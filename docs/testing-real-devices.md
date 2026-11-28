@@ -2,7 +2,17 @@
 
 Use apenas aparelhos próprios ou com autorização expressa, e só arquivos fictícios.
 
-## 1. Subir o servidor (backend + painéis web)
+## 0. Jeito mais rápido (seu PC + HTTPS grátis)
+1. Instale o **Docker Desktop** e o **cloudflared**. No Windows: `winget install --id Cloudflare.cloudflared`.
+2. Baixe o projeto (`git clone` ou o ZIP do GitHub, branch `claude/parental-control-platform-9bq2h6`).
+3. Na pasta do projeto, rode:
+   - Windows: `powershell -ExecutionPolicy Bypass -File .\scripts\lab-up.ps1`
+   - Linux/macOS: `./scripts/lab-up.sh`
+4. O script gera os segredos, sobe tudo e mostra o **login do superadmin** e a URL **https://….trycloudflare.com**. Abra essa URL no navegador e use a mesma no app do celular.
+
+Limites: só funciona enquanto o PC e o script estiverem rodando, e a URL muda a cada execução. Os dados ficam no Docker do seu PC.
+
+## 1. Subir o servidor manualmente (backend + painéis web)
 Em um PC ou VPS com Docker:
 ```bash
 git clone <repo> && cd oi && cp .env.example .env

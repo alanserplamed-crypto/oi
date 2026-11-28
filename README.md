@@ -13,6 +13,9 @@ Concorrente funcional do FlashGet Kids, **sem** funcionalidades clandestinas (ve
 
 **Fase atual: laboratório** (backend + painéis web + APK Android). **Comece por:** `PROJECT_STATUS.md` (o que funciona, o que falta testar) e `docs/testing-real-devices.md` (como instalar nos aparelhos).
 
+## Ver o painel agora (seu PC + HTTPS grátis)
+Windows: `powershell -ExecutionPolicy Bypass -File .\scripts\lab-up.ps1` · Linux/macOS: `./scripts/lab-up.sh`. O script mostra a URL https e o login do admin. Detalhes em `docs/testing-real-devices.md`.
+
 ## Rodar o backend localmente
 
 ```bash
