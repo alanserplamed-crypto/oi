@@ -75,7 +75,7 @@ export async function buildApp({ cfg, db, hub = new Hub(), logger }: AppDeps): P
   await app.register(authRoutes, { db, tokens });
   await app.register(guardianRoutes, { db, tokens, hub });
   await app.register(deviceRoutes, { db, hub });
-  await app.register(adminRoutes, { db, tokens, hub, policy });
+  await app.register(adminRoutes, { db, tokens, hub, policy, media });
   await app.register(mediaRoutes, { db, tokens, media, cfg });
   await app.register(fileRoutes, { db, tokens, hub, vault, cfg });
   await app.register(logRoutes, { db, tokens });
@@ -88,6 +88,7 @@ export async function buildApp({ cfg, db, hub = new Hub(), logger }: AppDeps): P
 
   await app.register(fstatic, { root: path.dirname(require.resolve('qrcode-generator/qrcode.js')), prefix: '/vendor/qrcode/', decorateReply: false });
 
+  await media.recoverAfterRestart();
   app.addHook('onClose', async () => hub.closeAll());
   return { app, hub, media };
 }

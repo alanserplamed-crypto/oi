@@ -51,7 +51,9 @@ Servidor → responsável: `hello`, `event{event:{kind,…}}` com `kind` ∈ `de
 | POST/PUT | /v1/admin/users/:uid/disabled · /v1/admin/admins · /v1/admin/admins/:uid/permissions | |
 | GET | /v1/rtc/config | iceServers (STUN + TURN temporário) |
 | POST | /v1/families/:fid/devices/:did/media-sessions `{kind: camera\|microphone\|screen, options{facing,withAudio,maxWidth,fps}}` | 409 `device_offline` / `device_busy` |
-| GET/POST | /v1/families/:fid/media-sessions · /:id/end · /:id/stats | |
+| GET/POST | /v1/families/:fid/media-sessions · /:id/end · /:id/stats | lista inclui `liveAt, endCategory, endLabel, interruptions, interruptedMs, interruptionCause, liveState` |
+| GET | /v1/families/:fid/devices/:did/media-sessions/live | sessão viva do dispositivo (`requestedByMe`, `iceServers` só para quem pediu) — usado para reanexar após recarregar |
+| GET | /v1/families/:fid/media-sessions/:id/events · /v1/admin/media-sessions/:id/events | linha do tempo: requested, accepted, live, interrupted, interruption_cause, resumed, device_resumed, ended, post_mortem |
 | POST | /v1/device/media-sessions/:id/stats | métricas do encoder + bateria |
 | POST | /v1/device/files?name=&mime=&category=&note= (corpo octet-stream) · GET/DELETE /v1/device/files[/:id] | |
 | GET/DELETE | /v1/families/:fid/files[?q=&category=&deviceId=] · /:id/content · /:id/access-log · DELETE /:id | escopo `files` |
@@ -59,10 +61,16 @@ Servidor → responsável: `hello`, `event{event:{kind,…}}` com `kind` ∈ `de
 | POST | /v1/device/logs `{entries:[{level,tag,message,time}]}` · GET /v1/families/:fid/devices/:did/logs | |
 
 WebSocket da mídia:
-- Servidor → dispositivo: `media_request{session}`, `signal{sessionId,data}`, `media_end`.
-- Dispositivo → servidor: `media_accept{sessionId,battery}`, `media_decline`, `media_end{reason,battery,error?}`, `signal`.
+- Servidor → dispositivo: `media_request{session:{…, reconnectGraceSeconds}}`, `signal{sessionId,data}`, `media_end{sessionId,reason}`, `media_resumed{sessionId,iceServers}`.
+- Dispositivo → servidor: `media_accept{sessionId,battery}`, `media_decline`, `media_end{reason,battery,error?,postMortem?}`, `media_state{sessionId,state: connecting|live|reconnecting|capture_paused, cause?, detail?}`, `media_resume{sessionId}`, `signal`.
 - Navegador → servidor: `signal{sessionId,data}`.
-- Servidor → navegador: `media{sessionId,status}`, `signal`, `media_stats`.
+- Servidor → navegador: `media{sessionId,status,cause?,causeLabel?,graceSeconds?,resumed?,reason?,label?,category?,endedBy?,postMortem?}`, `media_state{sessionId,state,cause}`, `signal`, `media_stats`. A família também recebe `event{kind:'media_session',…}` e, quando a sessão para sem ser pelo responsável, um alerta `media_stopped`.
+
+Estados da sessão: `requested → accepted → active ⇄ interrupted → ended | failed` (e `declined`, `expired`). `active` só quando o dispositivo informa `media_state: live` (mídia fluindo de verdade). `interrupted` tem causas simultâneas (canal do dispositivo, canal do responsável, mídia/captura); a sessão volta a `active` quando todas somem, ou termina quando passa `MEDIA_RECONNECT_GRACE_SECONDS` (padrão 60). As mensagens de cada socket são processadas em ordem.
+
+Motivos de encerramento e categorias: `backend/src/mediaReasons.ts` (fonte única). Categorias: `voluntary`, `network`, `system`, `policy`, `error`, `other`. Um código pode ter detalhe após `:` (ex.: `process_killed:low_memory`).
+
+Reconexão (o navegador é sempre quem faz a offer): toda SDP e todo candidato levam `gen`. Mesmo `gen` = renegociação/ICE restart na mesma PeerConnection. `gen` novo = o dispositivo descarta só a PeerConnection e cria outra, **sem parar a captura** (o consentimento continua valendo). Mensagens de outro `gen` são ignoradas. O dispositivo pode pedir `{requestIceRestart:true}` ao trocar de rede.
 
 Controle de câmera (dentro de `signal.data`): navegador → dispositivo `{control:{action:'switch_camera', facing?:'front'|'back'}}`; dispositivo → navegador `{controlResult:{action, ok, facing, available[], error?}}`. Esse resultado também é enviado logo após a answer, com `action:'camera_state'`.
 

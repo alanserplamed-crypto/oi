@@ -15,7 +15,10 @@ const deviceMsg = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ack'), commandId: z.string().uuid() }),
   z.object({ type: z.literal('media_accept'), sessionId: sid, battery: z.number().int().min(0).max(100).nullable().optional() }),
   z.object({ type: z.literal('media_decline'), sessionId: sid, reason: z.string().max(200).optional() }),
-  z.object({ type: z.literal('media_end'), sessionId: sid, reason: z.string().max(200).optional(), battery: z.number().int().min(0).max(100).nullable().optional(), error: z.string().max(500).optional() }),
+  z.object({ type: z.literal('media_end'), sessionId: sid, reason: z.string().max(200).optional(), battery: z.number().int().min(0).max(100).nullable().optional(), error: z.string().max(500).optional(), postMortem: z.boolean().optional() }),
+  z.object({ type: z.literal('media_state'), sessionId: sid, state: z.enum(['connecting', 'live', 'reconnecting', 'capture_paused']), cause: z.string().max(80).optional(),
+    detail: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])).refine((o) => Object.keys(o).length <= 20).optional() }),
+  z.object({ type: z.literal('media_resume'), sessionId: sid }),
   z.object({ type: z.literal('signal'), sessionId: sid, data: z.unknown() }),
 ]);
 const viewerMsg = z.discriminatedUnion('type', [
@@ -80,6 +83,8 @@ export async function wsRoutes(app: FastifyInstance, { db, hub, tokens, media }:
       await flushPendingCommands(ctx, d.deviceId);
     })().catch((e) => app.log.error(e, 'device ws init failed'));
 
+    // Messages of one socket are handled strictly in order (e.g. media_state "reconnecting" then "live").
+    let queue: Promise<void> = Promise.resolve();
     socket.on('message', (raw) => {
       let msg;
       try { msg = deviceMsg.parse(JSON.parse(raw.toString())); } catch { return socket.send(JSON.stringify({ type: 'error', error: 'bad_message' })); }
@@ -94,11 +99,16 @@ export async function wsRoutes(app: FastifyInstance, { db, hub, tokens, media }:
             break;
           case 'media_accept': await media.onDeviceAccept(d, msg.sessionId, msg.battery ?? null); break;
           case 'media_decline': await media.onDeviceDecline(d, msg.sessionId, msg.reason ?? 'declined_on_device'); break;
-          case 'media_end': await media.end(msg.sessionId, 'device', msg.reason ?? 'ended_on_device', msg.error ? 'failed' : 'ended', d.deviceId, msg.battery ?? null, msg.error); break;
+          case 'media_end':
+            if (msg.postMortem) await media.onDevicePostMortem(d, msg.sessionId, msg.reason ?? 'process_killed', msg.error);
+            else await media.end(msg.sessionId, 'device', msg.reason ?? 'ended_on_device_notification', undefined, d.deviceId, msg.battery ?? null, msg.error);
+            break;
+          case 'media_state': app.log.debug({ sessionId: msg.sessionId, state: msg.state, cause: msg.cause }, 'device media_state'); await media.onDeviceState(d, msg.sessionId, msg.state, msg.cause, msg.detail ?? {}); break;
+          case 'media_resume': await media.onDeviceResume(d, msg.sessionId); break;
           case 'signal': await media.signalFromDevice(d, msg.sessionId, msg.data); break;
         }
       };
-      run().catch((e) => app.log.error(e, 'device ws message failed'));
+      queue = queue.then(run).catch((e) => app.log.error(e, 'device ws message failed'));
     });
     socket.on('close', () => {
       const last = hub.removeDevice(d.deviceId, socket);
@@ -113,14 +123,20 @@ export async function wsRoutes(app: FastifyInstance, { db, hub, tokens, media }:
     for (const f of u.familyIds) hub.addGuardian(f, socket);
     hub.addUser(u.userId, socket);
     socket.send(JSON.stringify({ type: 'hello', role: u.role === 'user' ? 'guardian' : u.role, families: u.familyIds }));
+    void media.onViewerBack(u.userId).catch((e) => app.log.error(e, 'viewer resume failed'));
+    let queue: Promise<void> = Promise.resolve(); // keep SDP/ICE order per viewer socket
     socket.on('message', (raw) => {
       let msg;
       try { msg = viewerMsg.parse(JSON.parse(raw.toString())); } catch { return socket.send(JSON.stringify({ type: 'error', error: 'bad_message' })); }
       if (msg.type === 'ping') return socket.send(JSON.stringify({ type: 'pong', t: Date.now() }));
-      void media.signalFromViewer(u, msg.sessionId, msg.data).then((ok) => {
-        if (!ok) socket.send(JSON.stringify({ type: 'error', error: 'signal_rejected', sessionId: msg.sessionId }));
+      const m = msg;
+      queue = queue.then(() => media.signalFromViewer(u, m.sessionId, m.data)).then((ok) => {
+        if (!ok) socket.send(JSON.stringify({ type: 'error', error: 'signal_rejected', sessionId: m.sessionId }));
       }).catch((e) => app.log.error(e, 'viewer signal failed'));
     });
-    socket.on('close', () => { for (const f of u.familyIds) hub.removeGuardian(f, socket); hub.removeUser(u.userId, socket); });
+    socket.on('close', () => {
+      for (const f of u.familyIds) hub.removeGuardian(f, socket);
+      if (hub.removeUser(u.userId, socket)) void media.onViewerGone(u.userId).catch((e) => app.log.error(e, 'viewer gone failed'));
+    });
   }
 }

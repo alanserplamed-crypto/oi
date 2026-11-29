@@ -8,10 +8,11 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { ADMIN_PERMISSIONS, FAMILY_SCOPES, type AdminPolicy } from '../lib/permissions.js';
 import type { Hub } from '../hub.js';
 import { ARGON } from './auth.js';
+import { SESSION_COLUMNS, withLabels, type MediaService } from '../media.js';
 
 const uuid = z.string().uuid();
 
-export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, policy }: { db: Db; tokens: TokenService; hub: Hub; policy: AdminPolicy }) {
+export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, policy, media }: { db: Db; tokens: TokenService; hub: Hub; policy: AdminPolicy; media: MediaService }) {
   app.addHook('preHandler', requireUser(db, tokens));
 
   // ---------- platform overview ----------
@@ -21,7 +22,7 @@ export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, polic
         (SELECT count(*) FROM families)::int AS families,
         (SELECT count(*) FROM users WHERE role = 'user' AND deleted_at IS NULL)::int AS guardians,
         (SELECT count(*) FROM devices WHERE revoked_at IS NULL)::int AS devices,
-        (SELECT count(*) FROM media_sessions WHERE status IN ('requested','accepted','active'))::int AS "liveMediaSessions",
+        (SELECT count(*) FROM media_sessions WHERE status IN ('requested','accepted','active','interrupted'))::int AS "liveMediaSessions",
         (SELECT count(*) FROM device_logs WHERE level = 'error' AND created_at > now() - interval '24 hours')::int AS "errors24h",
         (SELECT count(*) FROM shared_files WHERE revoked_at IS NULL)::int AS files`);
     return { ...r.rows[0], onlineDevices: hub.onlineDeviceCount(), permissions: req.user!.adminPermissions, grantPolicy: { allowedScopes: policy.grantAllowedScopes, maxMinutes: policy.grantMaxMinutes } };
@@ -117,12 +118,15 @@ export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, polic
   app.get('/v1/admin/media-sessions', async (req) => {
     requireAdmin(req.user, 'families.read');
     const r = await db.query(
-      `SELECT m.id, m.family_id AS "familyId", f.name AS "familyName", m.device_id AS "deviceId", d.name AS "deviceName", m.kind, m.status,
-              m.created_at AS "createdAt", m.accepted_at AS "acceptedAt", m.ended_at AS "endedAt", m.end_reason AS "endReason", m.ended_by AS "endedBy",
-              m.battery_start AS "batteryStart", m.battery_end AS "batteryEnd", m.stats, m.error, u.email AS "requestedBy", m.via_grant AS "viaGrant"
+      `SELECT ${SESSION_COLUMNS}, m.family_id AS "familyId", f.name AS "familyName", d.name AS "deviceName", u.email AS "requestedBy", m.via_grant AS "viaGrant"
          FROM media_sessions m JOIN families f ON f.id = m.family_id JOIN devices d ON d.id = m.device_id LEFT JOIN users u ON u.id = m.requested_by
         ORDER BY m.created_at DESC LIMIT 300`);
-    return { sessions: r.rows };
+    return { sessions: withLabels(r.rows) };
+  });
+
+  app.get<{ Params: { id: string } }>('/v1/admin/media-sessions/:id/events', async (req) => {
+    requireAdmin(req.user, 'families.read');
+    return { events: await media.events(uuid.parse(req.params.id)) };
   });
 
   /** Health of the files module (no file contents or names of other families' files beyond counts). */
@@ -159,7 +163,8 @@ export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, polic
     if (!f.rows[0]) throw notFound();
     if (!f.rows[0].test_program) throw forbidden('family_not_in_test_program');
     // One active grant per admin+family: replace any existing.
-    await db.query('UPDATE admin_access_grants SET revoked_at = now(), revoked_by = $1 WHERE admin_id = $1 AND family_id = $2 AND revoked_at IS NULL', [req.user!.userId, fid]);
+    const old = await db.query('UPDATE admin_access_grants SET revoked_at = now(), revoked_by = $1 WHERE admin_id = $1 AND family_id = $2 AND revoked_at IS NULL RETURNING id', [req.user!.userId, fid]);
+    for (const o of old.rows) await media.endForGrant(o.id);
     const g = await db.query(
       `INSERT INTO admin_access_grants (admin_id, family_id, reason, scopes, expires_at) VALUES ($1,$2,$3,$4, now() + make_interval(mins => $5))
        RETURNING id, scopes, expires_at AS "expiresAt"`, [req.user!.userId, fid, b.reason, b.scopes, b.minutes]);
@@ -192,6 +197,7 @@ export async function adminRoutes(app: FastifyInstance, { db, tokens, hub, polic
     const r = await db.query('UPDATE admin_access_grants SET revoked_at = now(), revoked_by = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING admin_id', [id, by]);
     // Admin's realtime sockets were subscribed to this family: force reconnect with fresh grants.
     if (r.rows[0]) hub.kickUser(r.rows[0].admin_id);
+    await media.endForGrant(id);
     await audit(db, { familyId, actorType: 'user', actorId: by, action: 'admin.access_revoked', target: id, ip });
     hub.sendToFamily(familyId, { type: 'event', event: { kind: 'admin_access', grantId: id, active: false } });
   }

@@ -1,4 +1,5 @@
 import { api, h, mount, table, ago, fmtTime, perms, guard, dialog, toast, fmtBytes, state } from './core.js';
+import { CATEGORY_LABEL, STATUS_LABEL, pillClass } from './media.js';
 
 const tabs = [['', 'Visão geral'], ['families', 'Famílias'], ['devices', 'Dispositivos'], ['logs', 'Logs técnicos'], ['sessions', 'Sessões de mídia'], ['files', 'Arquivos'], ['grants', 'Acessos'], ['audit', 'Auditoria'], ['admins', 'Administradores']];
 
@@ -78,14 +79,25 @@ async function logs() {
   return h('div', {}, h('div', { class: 'row' }, 'Nível:', level, deviceId ? h('span', { class: 'pill' }, `dispositivo ${deviceId.slice(0, 8)}`) : null, h('button', { class: 'sec', onclick: load }, 'Atualizar')), out);
 }
 
-export function sessionRows(sessions, admin = false) {
+export function sessionRows(sessions, admin = false, fid = null) {
+  const dur = (ms) => ms == null ? '-' : ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
+  const timeline = (s) => {
+    const d = h('details', {}, h('summary', {}, 'linha do tempo'));
+    d.addEventListener('toggle', () => guard(async () => {
+      if (d.children.length > 1) return;
+      const { events } = await api('GET', admin ? `/v1/admin/media-sessions/${s.id}/events` : `/v1/families/${fid}/media-sessions/${s.id}/events`);
+      d.append(h('pre', {}, events.map((e) => `${new Date(e.at).toLocaleTimeString()} ${e.type.padEnd(18)} ${e.source.padEnd(6)} ${Object.keys(e.detail).length ? JSON.stringify(e.detail) : ''}`).join('\n')));
+    }), { once: true });
+    return d;
+  };
   return table([
     ['Início', (s) => fmtTime(s.createdAt)], admin && ['Família', (s) => s.familyName], ['Dispositivo', (s) => s.deviceName ?? s.deviceId?.slice(0, 8)],
-    ['Tipo', (s) => s.kind], ['Status', (s) => h('span', { class: `pill ${s.status === 'ended' ? 'ok' : ['failed', 'declined', 'expired'].includes(s.status) ? 'bad' : 'warn'}` }, s.status)],
-    ['Duração', (s) => s.acceptedAt && s.endedAt ? `${Math.round((new Date(s.endedAt) - new Date(s.acceptedAt)) / 1000)} s` : '-'],
-    ['Encerrada por', (s) => `${s.endedBy ?? '-'} ${s.endReason ? '(' + s.endReason + ')' : ''}`],
+    ['Tipo', (s) => s.kind], ['Status', (s) => h('span', { class: `pill ${pillClass(s.status)}` }, STATUS_LABEL[s.status] ?? s.status)],
+    ['Duração', (s) => s.acceptedAt ? dur((s.endedAt ? new Date(s.endedAt) : new Date()) - new Date(s.acceptedAt)) : '-'],
+    ['Interrupções', (s) => s.interruptions ? `${s.interruptions} · ${dur(s.interruptedMs + (s.interruptedAt ? Date.now() - new Date(s.interruptedAt) : 0))}${s.status === 'interrupted' ? ' · agora: ' + (s.interruptionLabel ?? s.interruptionCause) : ''}` : '0'],
+    ['Encerramento', (s) => s.endReason ? h('span', {}, h('span', { class: `pill ${s.endCategory === 'voluntary' || s.endCategory === 'policy' ? '' : 'bad'}` }, CATEGORY_LABEL[s.endCategory] ?? s.endCategory ?? '-'), ` ${s.endLabel ?? s.endReason} · por ${s.endedBy ?? '-'}`) : '-'],
     ['Bateria', (s) => s.batteryStart != null ? `${s.batteryStart}% → ${s.batteryEnd ?? '?'}%` : '-'],
-    ['Diagnóstico', (s) => h('details', {}, h('summary', {}, 'stats'), h('pre', {}, JSON.stringify(s.stats, null, 1)))],
+    ['Detalhes', (s) => h('div', {}, timeline(s), h('details', {}, h('summary', {}, 'stats'), h('pre', {}, JSON.stringify(s.stats, null, 1))))],
     ['Solicitante', (s) => `${s.requestedBy ?? '-'}${s.byAdmin || s.viaGrant ? ' (admin)' : ''}`], ['Erro', (s) => s.error ?? ''],
   ].filter(Boolean), sessions);
 }

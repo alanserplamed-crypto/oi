@@ -73,12 +73,35 @@ GitHub → Actions → run mais recente do **CI** → artifact `child-android-de
 | AD2 | Responsável → seção "Acessos administrativos" → Revogar | O admin perde o acesso na hora |
 | AD3 | Logado na Família 1, tente abrir a URL de um dispositivo da Família 2 | "Sem permissão" |
 
+### Estabilidade das transmissões (v0.3.0) — preencher em cada aparelho/versão de Android
+Anote em cada linha: modelo, versão do Android, Wi-Fi/4G, resultado e o que o painel mostrou em "Estado real da transmissão". Depois clique em "linha do tempo" na tabela de sessões e copie o conteúdo.
+
+| # | Ação (com uma sessão de câmera ao vivo) | Esperado |
+|---|---|---|
+| E1 | Aperte Home (minimizar) e fique 2 min em outro app | Vídeo continua; notificação "🔴 Transmitindo…" e indicador verde do Android seguem visíveis |
+| E2 | Abra a tela de apps recentes e arraste o app para fora | Vídeo continua. Se parar: anote o fabricante — o painel deve mostrar "O Android encerrou o app" depois que o app voltar |
+| E3 | Apague a tela (botão de energia) por 2 min, câmera e depois microfone | Câmera: continua ou para com motivo registrado. Microfone: continua |
+| E4 | Desligue o Wi-Fi com os dados móveis ligados (troca de rede) | Painel mostra "interrompida — reconectando" e volta sozinho em até ~15 s (sem TURN pode não voltar: anote "Rota ICE") |
+| E5 | Modo avião por 20 s e depois desligue | Painel mostra interrupção com contagem regressiva; volta sozinho |
+| E6 | Modo avião por mais de 70 s | Painel: "falhou — Celular desconectou do servidor (falha de conexão)"; alerta "🎥 Transmissão interrompida"; o celular mostra "Transmissão encerrada" e NÃO recomeça |
+| E7 | Abra o app Câmera do Android durante a sessão de câmera e depois feche | Painel: "captura pausada — Câmera tomada por outro app"; ao fechar o app Câmera, o vídeo volta em ~5 s |
+| E8 | Na notificação, arraste para dispensá-la (Android 14+) | A notificação volta na hora |
+| E9 | Configurações > Apps > app > Notificações: desative | A sessão termina: "Notificação de transmissão desativada (indicador obrigatório)" |
+| E10 | Configurações > Apps > app > Permissões > Câmera: negar durante a sessão | O Android fecha o app; ao reabrir, o painel mostra "Permissão revogada" (Android 11+) |
+| E11 | Atalho de privacidade "Acesso à câmera" (Android 12+) durante a sessão | Esperado: "captura pausada" e depois "Câmera indisponível" (o app não consegue ler o estado do atalho) |
+| E12 | Tela: no Android 14+, escolha "Compartilhar um app", depois troque de app | Painel mostra que o app compartilhado está oculto; volta ao reabrir |
+| E13 | Tela: toque em "Parar compartilhamento" no chip/notificação do sistema | "falhou — O Android encerrou o compartilhamento de tela (sistema operacional)"; não recomeça |
+| E14 | Painel: recarregue a página (F5) durante a sessão | O painel reanexa sozinho e o vídeo volta |
+| E15 | Painel: "Encerrar sessão" | Celular para na hora e mostra "O responsável encerrou a transmissão"; nada recomeça |
+| E16 | Celular: ENCERRAR na notificação | Painel avisa "Encerrada no celular (botão ENCERRAR) · voluntária"; nada recomeça |
+| E17 | Configurações > Apps > app > Forçar parada | Ao reabrir o app: painel mostra "App forçado a parar pelo usuário" (Android 11+) |
+
 Problemas comuns:
 - **Xiaomi, Samsung e Huawei:** marque "Sem restrição" de bateria e "Início automático".
 - **Android 13 ou superior:** em Configurações > Apps > app > ⋮, ative "Permitir configurações restritas" antes da Acessibilidade.
 - **Pedido de transmissão sem tela de aceite:** com a Acessibilidade desligada, o Android bloqueia abrir telas em segundo plano. Toque na notificação "Pedido de transmissão".
 
 ## 4. Testes automatizados disponíveis
-- `cd backend && npm test`: 28 testes de integração.
-- `backend/e2e`: E2E do painel e WebRTC num navegador real.
-- `cd apps/child_android && ./gradlew :app:testDebugUnitTest`: motor de regras e contrato.
+- `cd backend && npm test`: 36 testes de integração (8 de estabilidade de sessão).
+- `backend/e2e`: E2E do painel e WebRTC num navegador real, incluindo `stability-test.mjs` (quedas de rede reais com iptables).
+- `cd apps/child_android && ./gradlew :app:testDebugUnitTest`: motor de regras, contrato e `SessionSupervisor` (15 testes).

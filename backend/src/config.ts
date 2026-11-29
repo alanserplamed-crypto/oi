@@ -28,6 +28,8 @@ const schema = z.object({
   TURN_URLS: z.string().default(''),
   TURN_SECRET: z.string().default(''),
   MEDIA_MAX_MINUTES: z.coerce.number().int().min(1).max(240).default(30),
+  /** How long a live session may stay interrupted (device/viewer offline, WebRTC reconnecting) before it is ended. */
+  MEDIA_RECONNECT_GRACE_SECONDS: z.coerce.number().int().min(1).max(600).default(60),
   RETENTION_DEVICE_LOG_DAYS: z.coerce.number().int().positive().default(14),
 });
 

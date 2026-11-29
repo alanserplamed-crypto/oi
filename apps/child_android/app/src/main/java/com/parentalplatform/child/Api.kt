@@ -33,5 +33,7 @@ class Api(private val server: String, private val token: String?) {
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .pingInterval(25, TimeUnit.SECONDS) // WebSocket keepalive (server also pings every 30s)
             .build()
+        /** Realtime channel: shorter keepalive so a dead socket is noticed well inside the server's reconnection grace (60 s). */
+        val wsClient: OkHttpClient = client.newBuilder().pingInterval(15, TimeUnit.SECONDS).build()
     }
 }

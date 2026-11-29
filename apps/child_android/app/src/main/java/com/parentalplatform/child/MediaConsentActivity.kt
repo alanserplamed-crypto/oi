@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.app.NotificationManager
+import android.os.Build
 import android.os.Bundle
 import org.json.JSONObject
 
@@ -36,7 +38,9 @@ class MediaConsentActivity : Activity() {
             text("$who quer ver ${kindLabel(kind)} deste dispositivo agora.", 18f)
             if (kind == "camera") text("Câmera: ${if (opts.optString("facing") == "front") "frontal" else "traseira"}${if (opts.optBoolean("withAudio")) " + áudio" else ""}", 14f)
             text("• Só começa se você aceitar.\n• Uma notificação com o botão ENCERRAR fica visível durante toda a transmissão.\n" +
-                "• O Android mostra o indicador de câmera/microfone na barra de status.\n• Duração máxima: ${session.optInt("maxMinutes", 30)} min.", 14f)
+                "• O Android mostra o indicador de câmera/microfone na barra de status.\n• Duração máxima: ${session.optInt("maxMinutes", 30)} min.\n" +
+                "• Continua se você minimizar ou trocar de app; se a conexão cair, reconecta sozinha por até ${session.optInt("reconnectGraceSeconds", 60)} s.\n" +
+                "• Se você encerrar, ela não recomeça sozinha.", 14f)
             button("✅ Aceitar") { accept() }
             button("❌ Recusar") { decline("declined_on_device") }
         })
@@ -45,6 +49,8 @@ class MediaConsentActivity : Activity() {
     private fun accept() {
         val kind = session.getString("kind")
         val need = buildList {
+            // The "transmitting" notification is mandatory: without it (Android 13+ runtime permission) we don't start.
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             if (kind == "camera") add(Manifest.permission.CAMERA)
             if (kind == "microphone" || session.optJSONObject("options")?.optBoolean("withAudio") == true) add(Manifest.permission.RECORD_AUDIO)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -54,11 +60,13 @@ class MediaConsentActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) proceed()
-        else decline("os_permission_denied")
+        val denied = permissions.filterIndexed { i, _ -> grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED }
+        if (grantResults.isNotEmpty() && denied.isEmpty()) proceed()
+        else decline(if (denied == listOf(Manifest.permission.POST_NOTIFICATIONS)) "notifications_permission_denied" else "os_permission_denied")
     }
 
     private fun proceed() {
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) { decline("notifications_permission_denied"); return }
         if (session.getString("kind") == "screen") {
             val mpm = getSystemService(MediaProjectionManager::class.java)
             @Suppress("DEPRECATION") startActivityForResult(mpm.createScreenCaptureIntent(), REQ_SCREEN)

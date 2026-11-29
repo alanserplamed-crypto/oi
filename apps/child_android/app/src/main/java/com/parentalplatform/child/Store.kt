@@ -48,6 +48,11 @@ class Store(ctx: Context) {
         private set(_) {}
     fun saveRulesJson(json: JSONObject, version: Int) { prefs.edit().putString("rules", json.toString()).putInt("policyVersion", version).apply() }
 
+    /** Live session in progress (survives process death so the agent can report what happened after a restart). */
+    fun saveActiveMedia(sessionId: String, startedAt: Long) { prefs.edit().putString("mediaActiveId", sessionId).putLong("mediaActiveAt", startedAt).commit() }
+    fun clearActiveMedia() { prefs.edit().remove("mediaActiveId").remove("mediaActiveAt").commit() }
+    val activeMedia: Pair<String, Long>? get() = prefs.getString("mediaActiveId", null)?.let { it to prefs.getLong("mediaActiveAt", 0) }
+
     fun clear() { prefs.edit().clear().apply() }
 
     private fun key(): SecretKey {

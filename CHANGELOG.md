@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-11-29 (estabilidade das transmissões)
+- Sessão ao vivo sobrevive a quedas temporárias: estado `interrupted` com tolerância configurável (`MEDIA_RECONNECT_GRACE_SECONDS`, padrão 60 s) para o celular sem servidor, o painel desconectado e a conexão de mídia caída.
+- Reconexão WebRTC: reinício de ICE após 4 s desconectado; nova PeerConnection (geração `gen`) quando falha, com a captura continuando no celular. O celular pede reinício de ICE ao trocar de rede e reconecta o WebSocket na hora.
+- Painel: estado real (servidor + celular + mídia no navegador), motivo e contagem regressiva da interrupção, duração, interrupções, reanexação após recarregar, encerramento remoto também de sessão pedida por outro responsável, aviso imediato em qualquer página e alerta persistente `media_stopped`.
+- Motivos classificados em voluntária, conexão, sistema operacional, regra e erro (`backend/src/mediaReasons.ts`). Linha do tempo por sessão (`media_session_events`).
+- Android: `SessionSupervisor` (testado na JVM), wake lock + Wi-Fi lock durante a sessão, retomada da captura da câmera quando ela volta, notificação obrigatória reposta se dispensada (Android 14+), encerramento se as notificações forem desativadas, `POST_NOTIFICATIONS` exigida no Android 13+, causa real do fim após o Android matar o app (`ApplicationExitInfo`, Android 11+), aviso ao usuário quando a sessão termina.
+- Encerramentos automáticos: desvincular o dispositivo, revogar o acesso administrativo e reiniciar o servidor encerram as sessões afetadas com o motivo certo. Nada reinicia sozinho.
+- Correções achadas pelos testes: mensagens WebSocket processadas fora de ordem; aceite rápido perdido antes da resposta do POST; estado desatualizado após recarregar; `guard`/`toast` não importados.
+
 ## 0.2.1 — 2026-11-28
 - Sessão de câmera: troca entre câmera frontal e traseira durante a transmissão, sem reconectar. O painel tem botões "Alternar", "Frontal" e "Traseira" e mostra a câmera ativa. No Android, a notificação mostra qual lente está transmitindo.
 

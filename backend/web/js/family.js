@@ -1,7 +1,7 @@
 import { api, h, mount, table, ago, fmtTime, perms, guard, toast, rt, state } from './core.js';
 import { sessionRows } from './admin.js';
 
-const alertLabel = { sos: '🆘 SOS', time_request: '⏱ Pedido de tempo', geofence_enter: '📍 Chegou', geofence_exit: '📍 Saiu', device_offline: '📴 Desconectado', permission_lost: '⚠ Permissão desativada', tamper: '⚠ Violação', blocked_attempt: '⛔ Bloqueio', low_battery: '🔋 Bateria baixa' };
+const alertLabel = { sos: '🆘 SOS', time_request: '⏱ Pedido de tempo', geofence_enter: '📍 Chegou', geofence_exit: '📍 Saiu', device_offline: '📴 Desconectado', permission_lost: '⚠ Permissão desativada', tamper: '⚠ Violação', blocked_attempt: '⛔ Bloqueio', low_battery: '🔋 Bateria baixa', media_stopped: '🎥 Transmissão interrompida' };
 
 function qr(text) {
   const q = window.qrcode(0, 'M'); q.addData(text); q.make();
@@ -51,7 +51,7 @@ export async function familyView(fid) {
       ['', (g) => g.active && isMember ? h('button', { class: 'danger', onclick: () => guard(async () => { await api('DELETE', `/v1/families/${fid}/admin-access/${g.id}`); familyView(fid); }) }, 'Revogar') : '']], grants));
   });
   const sessionsBox = h('div');
-  guard(async () => sessionsBox.replaceChildren(sessionRows((await api('GET', `/v1/families/${fid}/media-sessions`)).sessions)));
+  guard(async () => sessionsBox.replaceChildren(sessionRows((await api('GET', `/v1/families/${fid}/media-sessions`)).sessions, false, fid)));
   const auditBox = h('details', {}, h('summary', {}, 'Auditoria da família (inclui ações de administradores)'));
   auditBox.addEventListener('toggle', () => guard(async () => {
     if (auditBox.children.length > 1) return;

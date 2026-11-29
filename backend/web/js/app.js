@@ -1,9 +1,10 @@
-import { api, h, mount, rt, setSession, state, logout, guard, $ } from './core.js';
+import { api, h, mount, rt, setSession, state, logout, guard, toast, $ } from './core.js';
 import { adminView } from './admin.js';
 import { familyView } from './family.js';
 import { deviceView } from './device.js';
 import { rulesView } from './rules.js';
 import { filesView } from './files.js';
+import { CATEGORY_LABEL, STATUS_LABEL } from './media.js';
 
 async function loadMe() {
   if (!state.access && !state.refresh) return null;
@@ -22,6 +23,14 @@ function header() {
     me && h('span', {}, `${me.user.email} (${me.user.role === 'user' ? 'responsável' : me.user.role})`),
     me && h('button', { class: 'sec', onclick: () => guard(async () => { await api('POST', '/v1/auth/logout'); logout(); }) }, 'Sair')].filter(Boolean));
 }
+// Immediate notice on any page when a live session is interrupted or stops for a reason the guardian didn't cause.
+rt.on((m) => {
+  const e = m.type === 'event' && m.event.kind === 'media_session' ? m.event : null;
+  if (!e || e.endedBy === 'viewer') return;
+  if (e.status === 'interrupted') toast(`⚠ Transmissão (${e.mediaKind ?? ''}) interrompida: ${e.causeLabel ?? e.cause} — tentando reconectar por até ${e.graceSeconds ?? '?'} s`, 'warn');
+  else if (e.resumed) toast(`✅ Transmissão (${e.mediaKind ?? ''}) restabelecida`, 'ok');
+  else if (['ended', 'failed', 'declined', 'expired'].includes(e.status)) toast(`🎥 Transmissão ${STATUS_LABEL[e.status]}: ${e.label ?? e.reason}${e.category ? ' · ' + (CATEGORY_LABEL[e.category] ?? e.category) : ''}${e.postMortem ? ' (causa informada pelo celular depois)' : ''}`, e.status === 'failed' ? 'bad' : '');
+});
 rt.on((m) => { if (m.type === '_rt') { const el = $('#rtstate'); if (el) el.textContent = m.connected ? '● tempo real' : '○ offline'; } });
 
 /** Shows the admin-access banner when the current admin is inside a family through a grant. */

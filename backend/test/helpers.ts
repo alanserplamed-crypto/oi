@@ -13,16 +13,16 @@ export async function startServer() {
   await c.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await c.end();
   await migrate(TEST_DB, () => {});
-  const cfg = loadConfig({ DATABASE_URL: TEST_DB, JWT_SECRET: "test-secret-test-secret-test-secret-0123", LOG_LEVEL: "silent", FILES_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"), FILES_DIR: "/tmp/pp-test-files", BOOTSTRAP_ADMIN_EMAIL: "root@lab.test", BOOTSTRAP_ADMIN_PASSWORD: "root-password-123", TURN_URLS: "turn:turn.lab.test:3478", TURN_SECRET: "turnsecret" } as NodeJS.ProcessEnv);
+  const cfg = loadConfig({ DATABASE_URL: TEST_DB, JWT_SECRET: "test-secret-test-secret-test-secret-0123", LOG_LEVEL: "silent", FILES_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"), FILES_DIR: "/tmp/pp-test-files", BOOTSTRAP_ADMIN_EMAIL: "root@lab.test", BOOTSTRAP_ADMIN_PASSWORD: "root-password-123", TURN_URLS: "turn:turn.lab.test:3478", TURN_SECRET: "turnsecret", MEDIA_RECONNECT_GRACE_SECONDS: "1" } as NodeJS.ProcessEnv);
   const db = createPool(TEST_DB);
   await bootstrapAdmin(db, cfg, () => {});
-  const { app, hub } = await buildApp({ cfg, db, logger: false });
+  const { app, hub, media } = await buildApp({ cfg, db, logger: false });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const addr = app.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   const base = `http://127.0.0.1:${port}`;
   return {
-    app, hub, db, cfg, base, wsUrl: `ws://127.0.0.1:${port}/v1/ws`,
+    app, hub, media, db, cfg, base, wsUrl: `ws://127.0.0.1:${port}/v1/ws`,
     async stop() { await app.close(); await db.end(); },
   };
 }

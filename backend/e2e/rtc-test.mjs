@@ -77,7 +77,7 @@ await viewer.click('button:has-text("Traseira")');
 await viewer.waitForSelector('.pill:has-text("câmera: traseira")');
 console.log('camera switch UI: traseira -> frontal -> traseira OK; frontal button enabled:', await viewer.locator('button:has-text("Frontal")').isEnabled());
 await viewer.click('button:has-text("Encerrar sessão")');
-await viewer.waitForSelector('.pill:has-text("ended")', { timeout: 10000 });
+await viewer.waitForSelector('#media-status[data-status=ended]', { timeout: 10000 });
 const sessions = await fetch(`${BASE}/v1/families/${reg.familyId}/media-sessions`, { headers: { authorization: `Bearer ${reg.accessToken}` } }).then(j);
 const s0 = sessions.sessions[0];
 console.log('stored session:', s0.status, s0.endedBy, 'viewer stats fps=', s0.stats?.viewer?.fps, 'kbps=', s0.stats?.viewer?.bitrateKbps, 'route=', s0.stats?.viewer?.route);

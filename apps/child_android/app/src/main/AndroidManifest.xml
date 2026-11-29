@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Live sessions: keep CPU and Wi-Fi awake only while a session runs (released at the end, bounded by max duration). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
@@ -64,7 +66,8 @@
             </intent-filter>
         </activity>
 
-        <service android:name=".MediaService" android:exported="false"
+        <!-- stopWithTask=false: swiping the app from Recents doesn't stop an accepted session. -->
+        <service android:name=".MediaService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="camera|microphone|mediaProjection" />
 
         <activity android:name=".BlockActivity" android:exported="false"

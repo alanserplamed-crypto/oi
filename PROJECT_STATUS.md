@@ -1,4 +1,4 @@
-# PROJECT_STATUS — atualizado em 2026-11-28 (ciclo 2: laboratório)
+# PROJECT_STATUS — atualizado em 2026-11-29 (ciclo 4: estabilidade das transmissões)
 
 ## Prioridade atual
 Laboratório funcional para testes em dispositivos próprios ou autorizados: **backend, painel administrativo, painel familiar e APK Android**, com várias famílias ao mesmo tempo. Windows, iOS e o app Flutter dos responsáveis ficam pausados. O código continua no repositório, mas não é prioridade.
@@ -19,7 +19,7 @@ Legenda: **✅ testado** (teste automatizado ou execução real descrita) · **�
 | Logs técnicos dos dispositivos (família e admin) | ✅ | lab.test |
 | Imagem Docker | ✅ build validado no CI (run #4) | localmente o `npm ci` no docker falha pelo proxy do ambiente |
 
-**Total do backend: 28 testes de integração passando.**
+**Total do backend: 36 testes de integração passando** (8 de estabilidade de sessão, em `test/media-stability.test.ts`).
 
 ## Painéis web (`backend/web`)
 | Item | Estado | Evidência |
@@ -55,6 +55,29 @@ Bugs reais encontrados e corrigidos pelos testes no navegador:
 | Painel: botões "Alternar frente/verso", "Frontal", "Traseira" e indicador da câmera ativa | ✅ | `e2e/rtc-test.mjs`: traseira → frontal → traseira, sem erro de console. O peer de teste só **responde ao protocolo**, porque a câmera sintética do Chromium não troca de lente |
 | Android: `CameraVideoCapturer.switchCamera` sem renegociar, câmera ativa na notificação ("Transmitindo a câmera FRONTAL/TRASEIRA") e nas métricas do dispositivo | 🔧 compila, lint sem erros, **falta testar em aparelho** | — |
 
+## Estabilidade das transmissões (ciclo 4, v0.3.0) — detalhes em `docs/media-stability.md`
+| Item | Estado | Evidência |
+|---|---|---|
+| Servidor: estado `interrupted` com tolerância (`MEDIA_RECONNECT_GRACE_SECONDS`), causas simultâneas, retomada, `media_resume`, post-mortem, categorias de motivo, linha do tempo, alerta `media_stopped`, fim ao desvincular, revogar o grant ou reiniciar o servidor, mensagens WS em ordem | ✅ | `test/media-stability.test.ts` |
+| Painel: reconexão (reinício de ICE → nova PeerConnection por `gen`), reanexar após recarregar, estado real (servidor + celular + mídia local), encerramento remoto de qualquer sessão da família, aviso global, linha do tempo na tabela | ✅ contra peer de protocolo no Chromium, com cortes de rede reais (iptables) | `e2e/stability-test.mjs` — ver resultados em `docs/media-stability.md` |
+| Android: `SessionSupervisor` (prazos, debounce, final após encerrar) | ✅ JVM | `SessionSupervisorTest` (9 testes) |
+| Android: PeerConnection recriada sem parar a captura, wake/Wi-Fi lock, pedido de reinício de ICE ao trocar de rede, WebSocket reconectado na hora, retomada da câmera, notificação reposta, fim se as notificações forem desligadas, `POST_NOTIFICATIONS` obrigatória (13+), post-mortem via `ApplicationExitInfo` (11+), aviso de fim ao usuário | 🔧 compila, lint sem erros, **nunca executado em aparelho** | roteiro E1–E17 em `docs/testing-real-devices.md` |
+
+Bugs reais achados pelos testes de estabilidade e corrigidos:
+1. Mensagens WebSocket do mesmo socket processadas em paralelo, fora de ordem.
+2. Aceite rápido perdido quando chegava antes da resposta do POST.
+3. Estado desatualizado depois de recarregar o painel.
+4. Offer perdida quando o painel reanexava antes de o WebSocket abrir. Aparecia em 1 de cada ~3 execuções.
+5. `guard` e `toast` sem import (painel quebrado e aviso global ausente).
+
+Limitações reais (resumo):
+- os atalhos de privacidade de câmera e microfone não podem ser lidos pela API pública;
+- "Parar compartilhamento" do sistema e a parada pelo Android chegam pelo mesmo callback;
+- a causa da morte do processo só é conhecida do Android 11 em diante;
+- fabricantes que matam o app ao arrastá-lo dos recentes não podem ser impedidos pelo app;
+- não há retomada depois que o Android mata o app (exigiria novo consentimento; o Android 14+ proíbe);
+- sem push, o aviso imediato depende do painel aberto.
+
 ## Limitações conhecidas
 - **Sem emulador aqui** (sem KVM): nada do Android rodou ainda. Riscos principais no aparelho:
   - abrir a tela de aceite a partir do segundo plano (há notificação de fallback);
@@ -71,10 +94,11 @@ Bugs reais encontrados e corrigidos pelos testes no navegador:
 Todos os 6 jobs verdes: backend (testes + Docker), child-android (testes + lint + APK), parent-app (APK), parent-app-ios, child-ios (xcodebuild com pipefail — compila de verdade), child-windows (testes + publish).
 
 ## Próximas tarefas
-1. **Você**: rodar o roteiro de `docs/testing-real-devices.md` em 2 ou mais celulares e 2 famílias, e me passar a tabela de resultados mais os logs técnicos (aba Logs do console admin).
+1. **Você**: instalar o APK 0.3.0 e rodar o roteiro de `docs/testing-real-devices.md` (M1–M7 e **E1–E17**) em aparelhos de versões diferentes do Android (de preferência um 10 ou anterior, um 13 e um 14 ou mais novo, de fabricantes diferentes). Depois me passe a tabela, a "linha do tempo" das sessões e os logs técnicos.
 2. Corrigir as falhas encontradas no aparelho, principalmente do `MediaService`.
-3. Range requests para vídeo; miniaturas geradas no servidor.
-4. Push FCM, para não depender do WebSocket aberto. Requer projeto Firebase (gratuito) seu.
+3. Configurar um TURN com IP público para testar a reconexão entre redes diferentes.
+4. Range requests para vídeo; miniaturas geradas no servidor.
+5. Push FCM, para não depender do WebSocket aberto. Requer projeto Firebase (gratuito) seu.
 
 ## Como continuar
 - Leia `AGENTS.md`, `docs/protocol.md` e `docs/testing-real-devices.md`.

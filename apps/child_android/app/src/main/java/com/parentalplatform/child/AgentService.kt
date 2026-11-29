@@ -50,7 +50,17 @@ class AgentService : Service() {
         worker = Handler(HandlerThread("pp-agent").apply { start() }.looper)
         startForegroundCompat()
         (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { worker.post { if (!connected) { backoffMs = 2_000; connect() } } }
+            private var last: Network? = null
+            override fun onAvailable(network: Network) {
+                worker.post {
+                    val changed = last != null && last != network
+                    last = network
+                    if (!connected) { backoffMs = 2_000; connect() }
+                    // Default network switched (Wi-Fi <-> mobile) during a live session: the old socket is probably dead
+                    // but would take up to a ping interval to notice. Reconnect now so the server's grace period isn't wasted.
+                    else if (changed && MediaService.activeSessionId != null) { AppLog.i("ws", "network changed during live session; reconnecting"); ws?.cancel() }
+                }
+            }
         })
         worker.post { connect() }
         worker.postDelayed(tick, 5_000)
@@ -79,12 +89,12 @@ class AgentService : Service() {
         ws?.cancel()
         val url = server.trimEnd('/').replaceFirst("http", "ws") + "/v1/ws"
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
-        ws = Api.client.newWebSocket(req, object : WebSocketListener() {
+        ws = Api.wsClient.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 connected = true; backoffMs = 2_000
                 AppLog.i("ws", "connected")
                 updateNotification()
-                worker.post { reportStatus(); reportUsage(force = true) }
+                worker.post { resumeOrReportMedia(webSocket); reportStatus(); reportUsage(force = true) }
             }
             override fun onMessage(webSocket: WebSocket, text: String) { worker.post { handle(JSONObject(text)) } }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = onDown(code)
@@ -97,8 +107,33 @@ class AgentService : Service() {
         updateNotification()
         if (code == 4001 || code == 401) { onRevoked(); return }
         AppLog.w("ws", "down code=$code ${t?.message ?: ""}")
-        worker.postDelayed({ connect() }, backoffMs)
-        backoffMs = (backoffMs * 2).coerceAtMost(5 * 60_000L) // bounded exponential backoff saves battery
+        MediaService.instance?.onSignalingDown()
+        // During a live session retry fast (the server keeps it only for its grace period); otherwise back off to save battery.
+        val delay = if (MediaService.activeSessionId != null) backoffMs.coerceAtMost(2_000) else backoffMs
+        worker.postDelayed({ connect() }, delay)
+        backoffMs = (backoffMs * 2).coerceAtMost(5 * 60_000L)
+    }
+
+    /**
+     * After (re)connecting: a running session asks the server to resume it; a session recorded as active whose
+     * service is gone (process killed by the OS, force-stop, permission revoked) is reported with the real cause.
+     */
+    private fun resumeOrReportMedia(socket: WebSocket) {
+        val live = MediaService.activeSessionId
+        if (live != null) { socket.send(JSONObject().put("type", "media_resume").put("sessionId", live).toString()); return }
+        val (id, startedAt) = store.activeMedia ?: return
+        val (reason, detail) = lastExit(startedAt)
+        AppLog.w("media", "session ${id.take(8)} was lost: $reason $detail")
+        socket.send(JSONObject().put("type", "media_end").put("sessionId", id).put("reason", reason).put("postMortem", true).put("error", detail.take(500)).toString())
+        store.clearActiveMedia()
+    }
+
+    private fun lastExit(since: Long): Pair<String, String> {
+        if (Build.VERSION.SDK_INT < 30) return "process_killed:unknown" to "Android ${Build.VERSION.RELEASE}: ApplicationExitInfo needs Android 11+"
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        val e = runCatching { am.getHistoricalProcessExitReasons(packageName, 0, 5) }.getOrNull()?.firstOrNull { it.timestamp >= since }
+            ?: return "process_killed:unknown" to "no exit record after session start"
+        return ExitReasons.code(e.reason) to "ApplicationExitInfo reason=${e.reason} status=${e.status} importance=${e.importance} desc=${e.description ?: "-"}"
     }
 
     private fun handle(m: JSONObject) {
@@ -110,7 +145,13 @@ class AgentService : Service() {
             "revoked" -> onRevoked()
             "media_request" -> onMediaRequest(m.getJSONObject("session"))
             "signal" -> MediaService.instance?.onSignal(m.getJSONObject("data"))
-            "media_end" -> { MediaConsentActivity.closeIfFor(m.optString("sessionId")); MediaService.instance?.endFromServer(m.optString("reason")) }
+            "media_end" -> {
+                val id = m.optString("sessionId")
+                MediaConsentActivity.closeIfFor(id)
+                if (MediaService.activeSessionId == id) MediaService.instance?.endFromServer(m.optString("reason"))
+                else if (store.activeMedia?.first == id) store.clearActiveMedia()
+            }
+            "media_resumed" -> if (MediaService.activeSessionId == m.optString("sessionId")) MediaService.instance?.onResumed(m.optJSONArray("iceServers"))
         }
     }
 
@@ -249,6 +290,7 @@ class AgentService : Service() {
 
     private fun onRevoked() {
         AppLog.i("agent", "device revoked by guardian")
+        MediaService.instance?.end("device_unlinked", notifyServer = false)
         store.clear()
         notifyChild("Supervisão encerrada", "Este dispositivo foi desvinculado pelos responsáveis.")
         stopForeground(STOP_FOREGROUND_REMOVE)

@@ -11,8 +11,8 @@ android {
         applicationId = "com.parentalplatform.child"
         minSdk = 26          // Android 8.0: notification channels, foreground services
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
         // Default server for the pairing screen; can be changed by the guardian when pairing.
         buildConfigField("String", "DEFAULT_SERVER", "\"${project.findProperty("ppServer") ?: "https://"}\"")
     }

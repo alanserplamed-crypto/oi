@@ -16,7 +16,8 @@ export class Hub {
 
   onlineDeviceCount(): number { return this.devices.size; }
   addUser(userId: string, ws: WebSocket) { add(this.users, userId, ws); }
-  removeUser(userId: string, ws: WebSocket) { remove(this.users, userId, ws); }
+  /** Returns true when that was the user's last socket. */
+  removeUser(userId: string, ws: WebSocket): boolean { return remove(this.users, userId, ws); }
   sendToUser(userId: string, msg: unknown): boolean { return send(this.users.get(userId), msg); }
   isDeviceOnline(deviceId: string): boolean { return (this.devices.get(deviceId)?.size ?? 0) > 0; }
 
