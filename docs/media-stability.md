@@ -70,4 +70,25 @@ Legenda: ✅ implementado e testado em navegador/servidor/JVM · 🔧 implementa
 | `backend/e2e/stability-test.mjs` | Painel real + servidor real + WebRTC real no Chromium; cortes de rede reais com iptables; WebSocket derrubado; recarregar a página; encerramentos | O "celular" é um peer de **protocolo** no Chromium: **o `MediaService.kt` não roda** |
 | `./gradlew :app:lintDebug :app:assembleDebug` | O APK compila e o lint não acusa erro | Execução |
 
-Resultados do `stability-test.mjs` estão na seção "Resultados" abaixo.
+Resultados na seção abaixo.
+
+## Resultados (`stability-test.mjs`, 2026-11-29, 3 execuções seguidas com o código final)
+Ambiente: container Linux, Chromium do Playwright (câmera sintética 640×480), servidor local com `MEDIA_RECONNECT_GRACE_SECONDS=45`, sem TURN (rota `host/udp`). **18/18 cenários passaram nas 3 execuções**, sem erro de console no painel.
+
+| Cenário | Medido (execução 1 / 2 / 3) |
+|---|---|
+| S1 início da sessão até o vídeo tocar | 178 / 194 / 191 ms |
+| S2 corte de 2 s na rede de mídia (3× por execução) | vídeo volta 253–262 ms após o corte acabar; nenhuma interrupção registrada (abaixo do debounce) |
+| S3.1–S3.2 corte de 8 s | painel mostra "sem imagem" após 6,1–6,7 s; vídeo volta 1,26 s após a rede voltar; servidor não registra interrupção (o celular ainda não tinha passado do debounce) |
+| S3.3 corte de 15 s | painel "sem imagem" após 6,5–6,7 s; servidor em `interrupted` ~3 s depois; reinício de ICE; vídeo volta 0,5 s após a rede voltar |
+| S3.4 corte de 35 s (ICE chega a `failed`) | reinício de ICE sem sucesso → **nova PeerConnection** (novo `gen`); vídeo volta 0,5–1,3 s após a rede voltar; sessão continua `active` |
+| S4 WebSocket do celular derrubado por 5 s | vídeo P2P continua (~100 quadros durante a queda); `interrupted` → `device_resumed` → `active` |
+| S5 painel recarregado (5× por execução) | reanexa e o vídeo volta em 520–535 ms |
+| S6 "Encerrar sessão" no painel | celular recebe `ended_by_viewer`; categoria voluntária; nenhuma nova offer nos 4 s seguintes |
+| S7 ENCERRAR no celular | aviso "Encerrada no celular (botão ENCERRAR) · voluntária"; nada recomeça |
+| S8 celular some (sem voltar) | `interrupted` em ~0,2 s; `failed` / "Celular desconectou do servidor" / falha de conexão em 44,9 s; 1 alerta `media_stopped` |
+| S9 rede de mídia fora por tempo indefinido | `failed` / `reconnect_timeout:peer_disconnected` em 53,7 s (≈ 6–8 s para detectar + 45 s de tolerância) |
+
+Antes de chegar a esse resultado, o teste encontrou os bugs listados no `PROJECT_STATUS.md`, todos corrigidos. Um deles (offer perdida ao reanexar) aparecia em 1 de cada ~3 execuções; por isso o S5 agora roda 5 vezes por execução.
+
+**Estes números não valem para o Android.** O peer do teste roda no Chromium; os temporizadores da libwebrtc do Android, a captura real, o consumo de bateria e o comportamento de cada fabricante só podem ser medidos com o roteiro E1–E17 em aparelho.
