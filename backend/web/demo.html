@@ -1,0 +1,410 @@
+<title>Console parental-platform</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: dark app bar on top, tabbed console below; tables/cards reflow to one column on phones. */
+  :root {
+    --bg:#f5f6f8; --fg:#1d2433; --muted:#5a6475; --card:#ffffff; --line:#dde3ec;
+    --ok:#1a7f37; --bad:#c62828; --warn:#b26a00; --accent:#3949ab; --accent-fg:#ffffff;
+    --head-bg:#1d2433; --head-fg:#ffffff; --head-link:#cfd8ff;
+    --pill:#e7eaf2; --pill-fg:#2a3346; --ok-bg:#dcf3e2; --bad-bg:#fbe0e0; --warn-bg:#fdf0d5;
+    --code-bg:#111827; --code-fg:#d1e7ff; --sec:#e3e6f0; --sec-fg:#1d2433;
+    --font:'Inter',system-ui,-apple-system,sans-serif; --mono:ui-monospace,'SFMono-Regular',Menlo,monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg:#0e1320; --fg:#e7ebf4; --muted:#95a0b5; --card:#161d2d; --line:#2a344c;
+    --ok:#5cd98a; --bad:#ff7a7a; --warn:#f0b760; --accent:#8c97ec; --accent-fg:#0e1320;
+    --head-bg:#0a0e17; --head-fg:#eef1f8; --head-link:#aeb9f2;
+    --pill:#242e45; --pill-fg:#cdd5e6; --ok-bg:#163424; --bad-bg:#3a1b1b; --warn-bg:#3a2e14;
+    --code-bg:#070b12; --code-fg:#bcd6f5; --sec:#242e45; --sec-fg:#e7ebf4; color-scheme:dark;
+  } }
+  :root[data-theme="dark"] {
+    --bg:#0e1320; --fg:#e7ebf4; --muted:#95a0b5; --card:#161d2d; --line:#2a344c;
+    --ok:#5cd98a; --bad:#ff7a7a; --warn:#f0b760; --accent:#8c97ec; --accent-fg:#0e1320;
+    --head-bg:#0a0e17; --head-fg:#eef1f8; --head-link:#aeb9f2;
+    --pill:#242e45; --pill-fg:#cdd5e6; --ok-bg:#163424; --bad-bg:#3a1b1b; --warn-bg:#3a2e14;
+    --code-bg:#070b12; --code-fg:#bcd6f5; --sec:#242e45; --sec-fg:#e7ebf4; color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font-family:var(--font); line-height:1.45; }
+  body::before { content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top,0px); background:var(--head-bg); z-index:30; }
+  a { color:var(--accent); }
+  header { position:sticky; top:env(safe-area-inset-top,0px); z-index:20; background:var(--head-bg); color:var(--head-fg);
+    display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap;
+    padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px)); }
+  header .brand { font-weight:700; font-size:15px; }
+  header .sp { flex:1; }
+  header .who { font-size:12.5px; opacity:.9; }
+  header button { padding:4px 10px; font-size:12.5px; }
+  .demo-note { background:var(--warn-bg); color:var(--fg); border-bottom:1px solid var(--line);
+    padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px)); font-size:12.5px; }
+  main { max-width:1200px; margin:0 auto; padding:16px max(16px,env(safe-area-inset-right,0px)) 48px max(16px,env(safe-area-inset-left,0px)); }
+  h1 { font-size:20px; margin:4px 0 14px; text-wrap:balance; }
+  h2 { font-size:15px; margin:20px 0 8px; }
+  h3 { font-size:13.5px; margin:10px 0 6px; }
+  nav.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  nav.tabs button { background:var(--sec); color:var(--sec-fg); }
+  nav.tabs button[aria-current="true"] { background:var(--accent); color:var(--accent-fg); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:9px; padding:13px; margin-bottom:12px; min-width:0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-bottom:8px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:9px; padding:12px; }
+  .tile .lbl { color:var(--muted); font-size:12px; }
+  .tile .val { font-size:26px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+  button, .btn { background:var(--accent); color:var(--accent-fg); border:0; border-radius:6px; padding:7px 11px;
+    font:inherit; font-size:13px; cursor:pointer; }
+  button.sec { background:var(--sec); color:var(--sec-fg); }
+  button.danger { background:var(--bad); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .tbl { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
+  table { border-collapse:collapse; width:100%; min-width:560px; }
+  th,td { border-bottom:1px solid var(--line); padding:8px 9px; text-align:left; vertical-align:top; font-size:12.5px; }
+  th { background:var(--pill); color:var(--pill-fg); font-weight:600; white-space:nowrap; }
+  tr:last-child td { border-bottom:0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .pill { display:inline-block; padding:2px 8px; border-radius:11px; background:var(--pill); color:var(--pill-fg); font-size:11.5px; }
+  .pill.ok { background:var(--ok-bg); color:var(--ok); } .pill.bad { background:var(--bad-bg); color:var(--bad); } .pill.warn { background:var(--warn-bg); color:var(--warn); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--muted); }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; font-size:12.5px; align-items:baseline; }
+  .kv b { font-weight:600; color:var(--muted); }
+  pre { background:var(--code-bg); color:var(--code-fg); padding:10px; border-radius:7px; overflow-x:auto; font-size:12px; font-family:var(--mono); margin:6px 0; }
+  .banner-admin { background:var(--warn-bg); color:var(--fg); border:1px solid var(--warn); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12.5px; }
+  .video { aspect-ratio:4/3; max-width:100%; border-radius:9px; display:grid; place-items:center; text-align:center; color:#fff;
+    background:linear-gradient(135deg,#1b2440,#36407a); position:relative; overflow:hidden; }
+  .video .live { position:absolute; top:8px; left:8px; background:#c62828; color:#fff; font-size:11px; font-weight:700; padding:2px 8px; border-radius:11px; }
+  .video .cam { font-size:13px; opacity:.92; }
+  .video .big { font-size:40px; }
+  @keyframes blink { 50% { opacity:.35; } }
+  .live { animation:blink 1.1s infinite; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom,0px)); z-index:50;
+    background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:9px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px #0005; max-width:90%; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button { background:var(--card); color:var(--fg); border-radius:0; border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  .seg button[aria-current="true"] { background:var(--accent); color:var(--accent-fg); }
+  .back { font-size:13px; }
+  small.note { color:var(--muted); font-size:11.5px; }
+</style>
+
+<header>
+  <span class="brand">parental-platform · laboratório</span>
+  <a href="#visao-geral" data-nav>Início</a>
+  <span class="sp"></span>
+  <span class="pill ok" id="rt">● tempo real</span>
+  <span class="who">root@lab.test (superadmin)</span>
+  <button class="sec" id="theme">tema</button>
+</header>
+<div class="demo-note">Demonstração da interface, com <b>dados de exemplo</b>. Não é o sistema ao vivo: os botões de ação apenas simulam. O sistema real roda com o backend ligado.</div>
+<main id="app"></main>
+<div id="toast" hidden></div>
+
+<script>
+"use strict";
+const $ = (s, r=document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- sample data ----
+const families = [
+  { id:'silva', name:'Família Silva (teste)', guardians:['resp.silva@exemplo.test'], children:['Ana','Pedro'], devices:2, created:'27/11/2026', grant:true },
+  { id:'souza', name:'Família Souza (teste)', guardians:['resp.souza@exemplo.test'], children:['Lucas'], devices:1, created:'27/11/2026', grant:false },
+  { id:'lima',  name:'Família Lima (teste)',  guardians:['resp.lima@exemplo.test'],  children:['Bia'],   devices:1, created:'28/11/2026', grant:false },
+];
+const devices = [
+  { id:'d-ana',   fam:'Família Silva (teste)', child:'Ana',   plat:'android', model:'Samsung Galaxy A54', os:'Android 14', app:'0.2.1', online:true,  seen:'agora',       bat:82, chg:true,  net:'wifi',     rules:'v3', err:0, perms:{camera:1,microfone:1,localização:1,'uso de apps':1,acessibilidade:1,notificações:1} },
+  { id:'d-pedro', fam:'Família Silva (teste)', child:'Pedro', plat:'android', model:'Motorola Moto G84', os:'Android 14', app:'0.2.1', online:false, seen:'há 3 min',    bat:64, chg:false, net:'celular',  rules:'v3', err:1, perms:{camera:1,microfone:0,localização:1,'uso de apps':1,acessibilidade:0,notificações:1} },
+  { id:'d-lucas', fam:'Família Souza (teste)', child:'Lucas', plat:'android', model:'Xiaomi Redmi 13',  os:'Android 14', app:'0.2.1', online:true,  seen:'agora',       bat:40, chg:false, net:'wifi',     rules:'v2', err:0, perms:{camera:1,microfone:1,localização:1,'uso de apps':1,acessibilidade:1,notificações:1} },
+  { id:'d-bia',   fam:'Família Lima (teste)',  child:'Bia',   plat:'android', model:'Samsung Galaxy A34', os:'Android 13', app:'0.2.1', online:true, seen:'agora',       bat:91, chg:true,  net:'wifi',     rules:'v1', err:0, perms:{camera:1,microfone:1,localização:1,'uso de apps':1,acessibilidade:1,notificações:1} },
+];
+const logs = [
+  { when:'29/11 02:14', fam:'Souza',  dev:'Celular de Lucas', lvl:'info',  tag:'ws',     msg:'connected' },
+  { when:'29/11 02:14', fam:'Silva',  dev:'Celular de Pedro', lvl:'error', tag:'webrtc', msg:'webrtc_connection_failed: ICE failed (TURN pode ser necessário)' },
+  { when:'29/11 02:13', fam:'Silva',  dev:'Celular de Ana',   lvl:'info',  tag:'media',  msg:'sessão aceita: camera audio=false' },
+  { when:'29/11 02:12', fam:'Silva',  dev:'Celular de Ana',   lvl:'info',  tag:'media',  msg:'camera switched to front' },
+  { when:'29/11 02:10', fam:'Lima',   dev:'Celular de Bia',   lvl:'warn',  tag:'agent',  msg:'tick failed: SocketTimeoutException' },
+  { when:'29/11 02:08', fam:'Souza',  dev:'Celular de Lucas', lvl:'info',  tag:'files',  msg:'shared image/jpeg 1.2MB as photo' },
+];
+const sessions = [
+  { when:'29/11 02:13', dev:'Celular de Ana',   kind:'câmera',       status:'ended',    by:'device', dur:'1m42s', bat:'82% → 79%', fps:24, res:'640×480', kbps:560 },
+  { when:'29/11 01:40', dev:'Celular de Lucas', kind:'microfone',    status:'ended',    by:'viewer', dur:'3m05s', bat:'45% → 41%', fps:'-',  res:'-',       kbps:48 },
+  { when:'28/11 22:10', dev:'Celular de Pedro', kind:'tela',         status:'declined', by:'device', dur:'-',     bat:'-',          fps:'-',  res:'-',       kbps:'-' },
+];
+
+// ---- helpers ----
+let currentDevice = null;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 2600);
+}
+function permPills(p) {
+  return Object.entries(p).map(([k,v]) => `<span class="pill ${v?'ok':'bad'}">${v?'✓':'✗'} ${esc(k)}</span>`).join(' ');
+}
+const TABS = [['visao-geral','Visão geral'],['familias','Famílias'],['dispositivos','Dispositivos'],['logs','Logs técnicos'],['sessoes','Sessões de mídia']];
+function tabsBar(cur) {
+  return `<nav class="tabs">${TABS.map(([k,l]) => `<button data-nav="${k}" ${k===cur?'aria-current="true"':''}>${l}</button>`).join('')}</nav>`;
+}
+
+// ---- views ----
+const views = {
+  'visao-geral': () => `
+    <h1>Console administrativo</h1>${tabsBar('visao-geral')}
+    <div class="tiles">
+      ${[['Famílias',3],['Responsáveis',4],['Dispositivos',4],['Online agora',3],['Sessões de mídia ativas',1],['Erros (24 h)',1],['Arquivos compartilhados',7]]
+        .map(([l,v]) => `<div class="tile"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('')}
+    </div>
+    <div class="card">
+      <h3>Suas permissões</h3>
+      <div class="row">${['famílias: ler','famílias: criar/editar','abrir painel familiar','gerenciar admins'].map(p=>`<span class="pill ok">✓ ${p}</span>`).join(' ')}</div>
+      <p class="muted" style="margin:8px 0 0">Acesso às famílias é temporário, com motivo, registrado em auditoria e revogável pela própria família. Máx. 240 min por acesso — tudo configurável.</p>
+    </div>`,
+
+  'familias': () => `
+    <h1>Famílias</h1>${tabsBar('familias')}
+    <div class="card">
+      <h3>Criar família de teste + conta do responsável</h3>
+      <div class="row">
+        <input placeholder="Nome da família" style="flex:1;min-width:140px">
+        <input placeholder="e-mail do responsável" style="flex:1;min-width:140px">
+        <button data-act="demo">Criar</button>
+      </div>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Família</th><th>Responsável</th><th>Filhos</th><th>Disp.</th><th>Criada</th><th>Acesso</th></tr></thead>
+      <tbody>${families.map(f=>`<tr>
+        <td><b>${esc(f.name)}</b></td>
+        <td>${esc(f.guardians[0])}</td>
+        <td>${f.children.join(', ')}</td>
+        <td>${f.devices}</td>
+        <td>${f.created}</td>
+        <td>${f.grant
+          ? `<span class="pill warn">acesso ativo</span> <a class="btn" href="#familia" data-nav="familia">Abrir</a>`
+          : `<button class="sec" data-act="abrir" data-fam="${f.id}">Abrir painel…</button>`}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`,
+
+  'dispositivos': () => `
+    <h1>Dispositivos</h1>${tabsBar('dispositivos')}
+    <div class="tbl"><table>
+      <thead><tr><th>Status</th><th>Família / perfil</th><th>Dispositivo</th><th>Bateria</th><th>Rede</th><th>Regras</th><th>Permissões</th><th>Erros 24h</th><th></th></tr></thead>
+      <tbody>${devices.map(d=>`<tr>
+        <td><span class="dot ${d.online?'on':'off'}"></span>${d.online?'online':'offline'}<br><small class="note">${d.seen}</small></td>
+        <td>${esc(d.fam)}<br><small class="note">${d.child}</small></td>
+        <td>${esc(d.model)}<br><small class="note">${d.os} · app ${d.app}</small></td>
+        <td>${d.bat}%${d.chg?' ⚡':''}</td>
+        <td>${d.net}</td>
+        <td>${d.rules}</td>
+        <td style="min-width:240px">${permPills(d.perms)}</td>
+        <td>${d.err?`<span class="bad">${d.err}</span>`:'0'}</td>
+        <td><button class="sec" data-act="lab" data-dev="${d.id}">laboratório</button></td>
+      </tr>`).join('')}</tbody>
+    </table></div>`,
+
+  'logs': () => `
+    <h1>Logs técnicos</h1>${tabsBar('logs')}
+    <div class="card"><div class="row"><span class="muted">Nível:</span>
+      <span class="seg"><button aria-current="true">todos</button><button class="sec" data-act="demo">erros</button></span>
+      <button class="sec" data-act="demo">Atualizar</button></div></div>
+    <div class="tbl"><table>
+      <thead><tr><th>Quando</th><th>Família</th><th>Dispositivo</th><th>Nível</th><th>Tag</th><th>Mensagem</th></tr></thead>
+      <tbody>${logs.map(l=>`<tr>
+        <td style="white-space:nowrap">${l.when}</td><td>${l.fam}</td><td>${esc(l.dev)}</td>
+        <td class="${l.lvl==='error'?'bad':l.lvl==='warn'?'warn':''}">${l.lvl}</td>
+        <td>${l.tag}</td><td style="min-width:220px">${esc(l.msg)}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`,
+
+  'sessoes': () => `
+    <h1>Sessões de mídia</h1>${tabsBar('sessoes')}
+    <p class="muted">Histórico de câmera, microfone e tela. Toda sessão exige aceite no aparelho e mostra indicador de privacidade do Android.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Início</th><th>Dispositivo</th><th>Tipo</th><th>Status</th><th>Encerrada por</th><th>Duração</th><th>Bateria</th><th>FPS</th><th>Resolução</th><th>kbps</th></tr></thead>
+      <tbody>${sessions.map(s=>`<tr>
+        <td style="white-space:nowrap">${s.when}</td><td>${esc(s.dev)}</td><td>${s.kind}</td>
+        <td><span class="pill ${s.status==='ended'?'ok':'bad'}">${s.status}</span></td>
+        <td>${s.by}</td><td>${s.dur}</td><td>${s.bat}</td><td>${s.fps}</td><td>${s.res}</td><td>${s.kbps}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`,
+
+  'familia': () => `
+    <a class="back" href="#familias" data-nav="familias">← famílias</a>
+    <h1>Painel familiar — Família Silva (teste)</h1>
+    <div class="banner-admin">⚠ <b>Sessão administrativa identificada</b> — escopos: ler, controlar, mídia, arquivos · expira às 03:14 · tudo registrado na auditoria da família. <button class="danger" data-act="demo" style="margin-top:6px">Encerrar acesso</button></div>
+    <h2>Perfis e dispositivos</h2>
+    ${['Ana','Pedro'].map(c=>{
+      const ds = devices.filter(d=>d.child===c);
+      return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${c}</h3>
+        <span class="row"><button class="sec" data-act="demo">+ Vincular dispositivo</button><button class="sec" data-act="demo">Regras</button></span></div>
+        ${ds.map(d=>`<div class="card" style="margin:10px 0 0">
+          <div class="row" style="justify-content:space-between"><b>📱 ${esc(d.model)}</b>
+            <span class="pill ${d.online?'ok':''}">${d.online?'online':d.seen}</span></div>
+          <div class="kv" style="margin-top:6px"><b>Bateria</b><span>${d.bat}%${d.chg?' (carregando)':''}</span>
+            <b>Rede</b><span>${d.net}</span><b>Regras</b><span>${d.rules}</span></div>
+          <div class="row" style="margin-top:6px"><button data-act="lab" data-dev="${d.id}">Abrir laboratório do dispositivo →</button></div>
+        </div>`).join('')}
+      </div>`;
+    }).join('')}
+    <h2>Acessos administrativos a esta família</h2>
+    <p class="muted">Todo acesso da equipe é temporário, registrado e pode ser revogado por você.</p>
+    <div class="tbl"><table><thead><tr><th>Quando</th><th>Administrador</th><th>Motivo</th><th>Escopos</th><th>Situação</th></tr></thead>
+      <tbody><tr><td>29/11 02:14</td><td>root@lab.test</td><td>Teste de câmera e diagnóstico</td><td>ler, controlar, mídia, arquivos</td><td><span class="pill warn">ativo até 03:14</span></td></tr></tbody>
+    </table></div>`,
+
+  'dispositivo': () => {
+    const d = currentDevice || devices[0];
+    return `
+    <a class="back" href="#dispositivos" data-nav="dispositivos">← dispositivos</a>
+    <div class="row" style="justify-content:space-between"><h1 style="margin:4px 0">Laboratório: ${esc(d.model)}</h1><span class="pill">${d.plat}</span></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+      <div class="card"><h3>Status</h3>
+        <div class="kv"><b>Conexão</b><span class="${d.online?'ok':'muted'}"><span class="dot ${d.online?'on':'off'}"></span>${d.online?'online':d.seen}</span>
+          <b>Bateria</b><span>${d.bat}%${d.chg?' ⚡':''}</span><b>Rede</b><span>${d.net}</span>
+          <b>SO</b><span>${d.os}</span><b>Perfil</b><span>${d.child}</span><b>Regras</b><span>${d.rules}</span></div>
+        <h3>Permissões</h3><div>${permPills(d.perms)}</div>
+      </div>
+      <div class="card"><h3>Localização autorizada</h3>
+        <div class="video" style="aspect-ratio:16/10;background:linear-gradient(135deg,#1f3a2a,#2f6b45)"><div><div class="big">📍</div><div class="cam">mapa (OpenStreetMap)</div></div></div>
+        <small class="note">Última: há 4 min · precisão 12 m</small>
+      </div>
+    </div>
+    <div class="card"><h3>🧪 Testes individuais</h3>
+      <div class="row">${['Conexão (ping)','Autodiagnóstico','Localizar agora','Tocar alarme','Mensagem','Enviar logs','Pausar','Liberar'].map(t=>`<button class="sec" data-act="test" data-t="${esc(t)}">${t}</button>`).join('')}</div>
+      <div id="testout"></div>
+    </div>
+    <div class="card"><h3>🎥 Sessão ao vivo autorizada (WebRTC)</h3>
+      <p class="muted">O aparelho mostra um pedido que precisa ser <b>aceito</b> pela pessoa com o celular. Durante a transmissão há notificação permanente com botão “Encerrar” e o indicador de privacidade do Android. Tela: o Android ainda exige confirmação do sistema.</p>
+      <div class="row">
+        <span class="muted">Tipo</span>
+        <span class="seg" id="kind"><button aria-current="true" data-k="camera">Câmera</button><button data-k="microfone">Microfone</button><button data-k="tela">Tela</button></span>
+        <button id="startBtn" data-act="start">Solicitar sessão</button>
+        <button class="danger" id="stopBtn" data-act="stop" disabled>Encerrar</button>
+        <span class="pill" id="st">inativo</span>
+      </div>
+      <div id="session" hidden style="margin-top:10px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+          <div>
+            <div class="video" id="vid"><span class="live" id="liveTag" hidden>🔴 AO VIVO</span><div><div class="big" id="vicon">📷</div><div class="cam" id="vcam">câmera traseira</div></div></div>
+            <div class="row" id="camRow" style="margin-top:8px">
+              <span class="pill" id="camLabel">câmera: traseira</span>
+              <button class="sec" data-act="toggle">🔄 Alternar frente/verso</button>
+              <button class="sec" data-act="front">Frontal</button>
+              <button class="sec" data-act="back" disabled>Traseira</button>
+            </div>
+            <small class="note">Prévia simulada — nesta demonstração não há câmera real.</small>
+          </div>
+          <div class="card" style="margin:0"><h3>Diagnóstico</h3><div class="kv" id="diag"><span class="muted">aguardando…</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h3>📁 Arquivos compartilhados</h3>
+      <p class="muted">Só o que a pessoa escolhe no seletor oficial do Android. Criptografado no servidor.</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">
+        ${[['🖼','foto_dever.jpg','photo'],['🎬','video_aula.mp4','video'],['📄','trabalho.pdf','document']].map(([i,n,c])=>
+          `<div class="card" style="margin:0;text-align:center"><div style="font-size:34px">${i}</div><small>${n}</small><br><span class="pill">${c}</span></div>`).join('')}
+      </div>
+    </div>`;
+  },
+};
+
+// ---- media session simulation ----
+let media = null;
+function clearMedia() { if (media) { clearInterval(media.timer); media = null; } }
+function setStatus(txt, cls) { const el = $('#st'); if (el) { el.textContent = txt; el.className = 'pill ' + (cls||''); } }
+function startSession() {
+  clearMedia();
+  const kind = $('#kind button[aria-current]').dataset.k;
+  $('#session').hidden = false;
+  $('#startBtn').disabled = true; $('#stopBtn').disabled = false;
+  $('#camRow').style.display = kind === 'camera' ? '' : 'none';
+  $('#vicon').textContent = kind === 'camera' ? '📷' : kind === 'microfone' ? '🎙️' : '🖥️';
+  $('#vcam').textContent = kind === 'camera' ? 'câmera traseira' : kind === 'microfone' ? 'áudio ao vivo' : 'tela do dispositivo';
+  $('#liveTag').hidden = true;
+  setStatus('aguardando aceite no aparelho…', 'warn');
+  $('#diag').innerHTML = '<span class="muted">aguardando aceite no aparelho…</span>';
+  media = { kind, facing:'traseira', t0:0, bytes:0, timer:null };
+  setTimeout(() => {
+    if (!media) return;
+    setStatus('ao vivo', 'ok'); $('#liveTag').hidden = false; media.t0 = Date.now();
+    media.timer = setInterval(tickDiag, 1000); tickDiag();
+    toast('Pedido aceito no aparelho — transmissão iniciada (simulação)');
+  }, 1400);
+}
+function tickDiag() {
+  if (!media || !media.t0) return;
+  const s = Math.round((Date.now() - media.t0) / 1000);
+  const fps = media.kind === 'microfone' ? '—' : 23 + Math.round(Math.sin(s)*2);
+  const kbps = media.kind === 'microfone' ? 46 + Math.round(Math.random()*6) : 520 + Math.round(Math.random()*90);
+  media.bytes += kbps * 1000 / 8;
+  const rows = {
+    'Latência estimada': (28 + Math.round(Math.random()*20)) + ' ms',
+    'FPS': fps,
+    'Resolução': media.kind === 'microfone' ? '—' : (media.kind === 'tela' ? '720×1520' : '640×480'),
+    'Bitrate': kbps + ' kbps',
+    'Dados recebidos': (media.bytes/1048576).toFixed(2) + ' MB',
+    'Pacotes perdidos': 0,
+    'Rota ICE': 'host/udp ↔ host',
+    'Codec': media.kind === 'microfone' ? 'opus' : 'VP8',
+    'Câmera': media.kind === 'camera' ? media.facing : '—',
+    'Tempo': s + ' s',
+  };
+  $('#diag').innerHTML = Object.entries(rows).map(([k,v]) => `<b>${k}</b><span>${v}</span>`).join('');
+}
+function stopSession(byUser) {
+  if (!media) return;
+  clearMedia();
+  setStatus('encerrada', ''); $('#liveTag').hidden = true;
+  $('#startBtn').disabled = false; $('#stopBtn').disabled = true;
+  if (byUser) toast('Sessão encerrada');
+}
+function switchCam(target) {
+  if (!media || media.kind !== 'camera') return;
+  media.facing = target || (media.facing === 'traseira' ? 'frontal' : 'traseira');
+  $('#vcam').textContent = 'câmera ' + media.facing;
+  $('#camLabel').textContent = 'câmera: ' + media.facing;
+  $('#camLabel').className = 'pill ok';
+  $('[data-act="front"]').disabled = media.facing === 'frontal';
+  $('[data-act="back"]').disabled = media.facing === 'traseira';
+  $('#vid').style.background = media.facing === 'frontal' ? 'linear-gradient(135deg,#3a2446,#6b3670)' : 'linear-gradient(135deg,#1b2440,#36407a)';
+  toast('Câmera trocada para ' + media.facing);
+}
+
+// ---- router ----
+function render() {
+  clearMedia();
+  const hash = (location.hash.replace(/^#/, '') || 'visao-geral');
+  const view = views[hash] || views['visao-geral'];
+  $('#app').innerHTML = view();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', render);
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-nav],[data-act],[data-k]');
+  if (!el) return;
+  if (el.dataset.nav) { location.hash = el.dataset.nav; return; }
+  if (el.dataset.k) { // media kind segmented control
+    $('#kind').querySelectorAll('button').forEach(b => b.removeAttribute('aria-current'));
+    el.setAttribute('aria-current', 'true'); return;
+  }
+  const act = el.dataset.act;
+  if (act === 'lab') { currentDevice = devices.find(d => d.id === el.dataset.dev); location.hash = 'dispositivo'; }
+  else if (act === 'abrir') { families.find(f=>f.id===el.dataset.fam).grant = true; toast('Acesso temporário aberto (simulação)'); location.hash = 'familia'; }
+  else if (act === 'test') { const out = $('#testout'); if (out) out.innerHTML = `<pre>${esc(el.dataset.t)}: done · ${(8+Math.round(Math.random()*20))} ms (simulação)</pre>`; }
+  else if (act === 'start') startSession();
+  else if (act === 'stop') stopSession(true);
+  else if (act === 'toggle') switchCam();
+  else if (act === 'front') switchCam('frontal');
+  else if (act === 'back') switchCam('traseira');
+  else if (act === 'demo') toast('Ação de exemplo — sem efeito nesta demonstração');
+});
+
+// theme toggle (per-viewer convenience)
+$('#theme').addEventListener('click', () => {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : cur === 'light' ? 'dark' : (matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('pp-theme', next); } catch {}
+});
+try { const t = localStorage.getItem('pp-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch {}
+
+render();
+</script>
